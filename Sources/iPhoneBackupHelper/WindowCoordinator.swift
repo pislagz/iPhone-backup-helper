@@ -14,7 +14,13 @@ final class WindowCoordinator {
     static let shared = WindowCoordinator()
 
     private var openMainWindow: (() -> Void)?
+    private var openSettingsWindow: (() -> Void)?
     private var pendingShow = false
+    /// Plain AppKit windows, used when the menu-bar label (and so SwiftUI's `openWindow`) never appears
+    /// (icon not allowed in the menu bar, MenuBarExtra not rendered). Kept and reused, never duplicated.
+    private var fallbackMain: NSWindow?
+    private var fallbackSettings: NSWindow?
+    private(set) var labelAppeared = false
     private var observing = false
 
     /// "Show icon in Dock" setting.
@@ -24,6 +30,9 @@ final class WindowCoordinator {
 
     func register(openWindow: OpenWindowAction) {
         openMainWindow = { openWindow(id: MainWindow.id) }
+        openSettingsWindow = { openWindow(id: SettingsWindow.id) }
+        if !labelAppeared { AppLog.shared.log(.info, "window", "menu bar label appeared (openWindow registered)") }
+        labelAppeared = true
         startObserving()
         if pendingShow {
             pendingShow = false
@@ -38,10 +47,18 @@ final class WindowCoordinator {
         {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
+        } else if let fallback = fallbackMain {
+            AppLog.shared.log(.info, "window", "main window: reusing AppKit fallback window")
+            present(fallback)
         } else if let open = openMainWindow {
+            AppLog.shared.log(.info, "window", "main window: opened via SwiftUI openWindow")
             open()
         } else {
             pendingShow = true
+            AppLog.shared.log(.info, "window", "main window requested, openWindow not registered yet; fallback in 1 s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                MainActor.assumeIsolated { self?.fallbackIfStillPending() }
+            }
         }
         NSApplication.shared.activate(ignoringOtherApps: true)
         // The window may be created a moment later; make sure it ends up in front.
@@ -54,8 +71,68 @@ final class WindowCoordinator {
         }
     }
 
+    private func fallbackIfStillPending() {
+        guard pendingShow else { return } // registered meanwhile and handled
+        pendingShow = false
+        // SwiftUI may have opened the scene window by itself in the meantime.
+        if appWindows().contains(where: { $0.title == AppPresentation.mainWindowTitle && ($0.isVisible || $0.isMiniaturized) }) {
+            AppLog.shared.log(.info, "window", "main window: already open (scene), no fallback needed")
+            return
+        }
+        guard let model = AppDelegate.model else { return }
+        AppLog.shared.log(.info, "window", "menu bar label did not appear within 1 s (icon not rendered or not allowed?): using AppKit fallback window")
+        let view = MenuContentView(
+            monitor: model.monitor, backups: model.backups, scheduler: model.scheduler,
+            style: .window, openSettings: { [weak self] in self?.showSettingsWindow() })
+        let window = makeWindow(title: AppPresentation.mainWindowTitle, content: view, minSize: NSSize(width: 360, height: 320),
+                                size: NSSize(width: 400, height: 460))
+        fallbackMain = window
+        present(window)
+    }
+
+    /// Settings from the AppKit fallback window (or anywhere without a working `openWindow`).
+    func showSettingsWindow() {
+        setPolicy(.regular)
+        if let window = appWindows().first(where: { $0.title == AppPresentation.settingsWindowTitle }),
+            window.isVisible || window.isMiniaturized
+        {
+            present(window)
+        } else if let fallback = fallbackSettings {
+            present(fallback)
+        } else if let open = openSettingsWindow {
+            open()
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        } else if let model = AppDelegate.model {
+            AppLog.shared.log(.info, "window", "settings: using AppKit fallback window")
+            let window = makeWindow(
+                title: AppPresentation.settingsWindowTitle, content: SettingsView(model: model),
+                minSize: NSSize(width: 720, height: 560), size: NSSize(width: 760, height: 600))
+            fallbackSettings = window
+            present(window)
+        }
+    }
+
+    private func makeWindow<Content: View>(title: String, content: Content, minSize: NSSize, size: NSSize) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: content))
+        window.title = title
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = minSize
+        window.setContentSize(size)
+        window.center()
+        return window
+    }
+
+    private func present(_ window: NSWindow) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        updatePolicy()
+    }
+
     /// SwiftUI may open `Window` scenes by itself at launch; a login-item start must stay quiet.
     func hideAppWindows() {
+        AppLog.shared.log(.info, "window", "login-item start: hiding any window opened by SwiftUI")
         for window in appWindows() where window.isVisible { window.orderOut(nil) }
         updatePolicy()
     }

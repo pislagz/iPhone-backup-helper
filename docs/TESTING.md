@@ -68,6 +68,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 ## 7. Launch at login and settings
 
 - [ ] **Window / notch**: launch the app from Finder: the "iPhone Backup Helper" window opens in front, with a Dock icon. Close it: the Dock icon disappears, the app keeps running (menu-bar icon). Double-click the app again in Finder: the window comes back. Do this also with the menu-bar icon hidden (notch / many icons) and without ever having clicked the icon.
+- [ ] **Menu-bar icon not rendered**: on macOS 26 turn the app off in System Settings › Menu Bar › "Allow in the Menu Bar" (and relaunch). The window must still open, about 1 s after launch, via the AppKit fallback; Settings… in it must work; double-clicking the app again must not create a second window. The log (Show Log) has `menu bar label appeared` when the icon is rendered; if absent, it has `menu bar label did not appear within 1 s … using AppKit fallback window`. Report which line you see, with the macOS version.
 - [ ] Minimise the window, double-click the app: it is restored. Resize works, the content scrolls when small.
 - [ ] Settings → General → "Show icon in Dock" on: Dock icon stays after all windows are closed; off: it goes away.
 - [ ] **Login item**: with "Launch at login" on, log out and in: no window opens (the log says "launched as login item: true"). If the window opens anyway, SMAppService doesn't set the login-item Apple event: report it.

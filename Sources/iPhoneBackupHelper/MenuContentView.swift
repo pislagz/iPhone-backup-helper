@@ -9,6 +9,8 @@ struct MenuContentView: View {
     @ObservedObject var backups: BackupController
     @ObservedObject var scheduler: BackupScheduler
     var style: Style = .popover
+    /// Overrides how Settings opens (the AppKit fallback window has no SwiftUI `openWindow`).
+    var openSettings: (() -> Void)?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -55,6 +57,7 @@ struct MenuContentView: View {
             }
             HStack {
                 Button("Settings…") {
+                    if let openSettings { openSettings(); return }
                     NSApp.activate(ignoringOtherApps: true)
                     openWindow(id: SettingsWindow.id)
                 }
