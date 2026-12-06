@@ -38,6 +38,17 @@ done
 cp -R "$VENDOR/licenses/." "$APP/Contents/Resources/Licenses/"
 [[ -f "$ROOT/LICENSE" ]] && cp "$ROOT/LICENSE" "$APP/Contents/Resources/Licenses/LICENSE-iPhoneBackupHelper.txt" || true
 
+# App icon: assets/AppIcon-1024.png -> AppIcon.icns (sips + iconutil ship with macOS).
+ICONSET="$DIST/AppIcon.iconset"
+rm -rf "$ICONSET"; mkdir -p "$ICONSET"
+for sz in 16 32 128 256 512; do
+  sips -z $sz $sz "$ROOT/assets/AppIcon-1024.png" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+  d=$((sz * 2))
+  sips -z $d $d "$ROOT/assets/AppIcon-1024.png" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
+
 # rpaths: drop the dev-time absolute path, make sure the bundle one exists.
 EXE="$APP/Contents/MacOS/$EXEC_NAME"
 install_name_tool -delete_rpath "$VENDOR/lib" "$EXE" 2>/dev/null || true
@@ -55,6 +66,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
