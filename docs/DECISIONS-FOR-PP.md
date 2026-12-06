@@ -61,3 +61,9 @@
 - **Not verified on hardware** (see `docs/TESTING.md`): everything in the robustness list (disconnect, sleep, quit, disk full, Finder lock, queueing), wake handling, the local-address guard with a real Wi-Fi phone, Finder restore of an app-made backup, launch at login, and the firewall test in `docs/OFFLINE.md`.
 - **Cancelling a queued backup** counts like cancelling a running one: the menu shows "Backup cancelled" and the scheduler waits for the retry interval before queueing the device again (otherwise the next evaluate would undo the cancel). `cancelAll()` does the same for queued entries. Queue drops for sleep and quit are not recorded, so those backups restart after wake or relaunch.
 
+
+## Main window (notch problem)
+- **Main window** (`Window` id `main`, same `MenuContentView` as the popover, with a tip line) opens on manual launch and on "reopen" (double-click again / Dock click). `applicationShouldTerminateAfterLastWindowClosed` is false.
+- **Dock icon**: activation policy is `.regular` while the main or Settings window is open (or when "Show icon in Dock" is on, default off), otherwise `.accessory`. `LSUIElement` stays true. Logic: `AppPresentation` (unit-tested).
+- **Login-item detection** uses the launching Apple event (`keyAELaunchedAsLogInItem`). Whether SMAppService launches set it is **not verified**; if not, the window also opens at login (the safe failure). The log line "launched as login item: …" shows what was detected. If the window opens at login, tell me and we'll look for another signal.
+- The window is opened through `openWindow` captured by the menu-bar label view (which exists even if the icon is hidden); a request before that is queued. Not verified on hardware.

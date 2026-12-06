@@ -22,7 +22,9 @@ The app is ad-hoc signed (not notarized), so the first launch needs one extra cl
 
 ## Use
 
-Click the iPhone icon in the menu bar.
+After a manual launch (and whenever you open the app again from Applications or the Dock) a **window** opens with the same content as the menu-bar popover. This matters on MacBooks with a notch: when the menu bar is full, macOS can hide the app's icon behind the notch. Use the window, or Settings → General → **Show icon in Dock**. While a window is open the app has a Dock icon (and shows in ⌘-Tab); closing the window doesn't quit the app. When started by the login item the app stays quiet in the menu bar.
+
+Otherwise click the iPhone icon in the menu bar.
 
 - **Each device row** shows its name, model, iOS version, battery level (with a bolt while charging), a lock icon if its backups are encrypted, a USB or Wi-Fi icon, and the time of the last backup (Finder backups included). Devices you connected before stay in the list as "Not reachable".
 - **Back up now** starts a backup immediately. A progress bar and a Cancel button appear while it runs. If another device is being backed up, this one shows **Queued** and starts when its turn comes (one backup at a time; Cancel removes it from the queue).

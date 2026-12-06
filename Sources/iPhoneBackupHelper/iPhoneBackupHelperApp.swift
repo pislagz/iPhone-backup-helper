@@ -13,11 +13,20 @@ struct iPhoneBackupHelperApp: App {
             MenuContentView(
                 monitor: model.monitor, backups: model.backups, scheduler: model.scheduler)
         } label: {
-            Image(systemName: "iphone.gen3")
+            MenuBarLabel()
         }
         .menuBarExtraStyle(.window)
 
-        Window("iPhone Backup Helper Settings", id: SettingsWindow.id) {
+        // The same content as the popover, for Macs where the notch hides the menu-bar icon.
+        Window(AppPresentation.mainWindowTitle, id: MainWindow.id) {
+            MenuContentView(
+                monitor: model.monitor, backups: model.backups, scheduler: model.scheduler,
+                style: .window)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 400, height: 460)
+
+        Window(AppPresentation.settingsWindowTitle, id: SettingsWindow.id) {
             SettingsView(model: model)
         }
         .windowResizability(.contentSize)
@@ -33,6 +42,30 @@ enum SettingsWindow {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by `AppModel.init`.
     @MainActor static weak var model: AppModel?
+
+    @MainActor
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Login-item starts stay quiet in the menu bar; manual launches show the window.
+        let login = WindowCoordinator.launchedAsLoginItem()
+        AppLog.shared.log(.info, "app", "launched as login item: \(login)")
+        if AppPresentation.shouldOpenWindowAtLaunch(launchedAsLoginItem: login) {
+            WindowCoordinator.shared.showMainWindow()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                WindowCoordinator.shared.hideAppWindows()
+            }
+        }
+    }
+
+    /// Double-clicking the app again (or its Dock icon) shows the window.
+    @MainActor
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        WindowCoordinator.shared.showMainWindow()
+        return true
+    }
+
+    /// Closing the windows must never quit the app (it lives in the menu bar).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -82,6 +115,11 @@ final class AppModel: ObservableObject {
         self.backups = backups
         self.scheduler = scheduler
         AppDelegate.model = self
+
+        WindowCoordinator.shared.showDockIcon = settings.general.showDockIcon
+        settings.$general.dropFirst().sink { general in
+            Task { @MainActor in WindowCoordinator.shared.showDockIcon = general.showDockIcon }
+        }.store(in: &cancellables)
 
         monitor.start()
         scheduler.start()

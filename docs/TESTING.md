@@ -5,7 +5,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 ## Setup
 
 - A Mac on macOS 13 or later (ideally also one on the newest macOS). An iPhone on a current iOS, and if you can, a second device (an older iPhone or an iPad) for the queue test.
-- Install the CI artifact as in the README (right-click → Open, Full Disk Access, restart the app).
+- Install the CI artifact as in the README (right-click → Open, Full Disk Access, restart the app). After launch a window opens; the menu-bar icon may be hidden by the notch.
 - Pair the iPhone with this Mac (tap "Trust" on the phone). For Wi-Fi: Finder → select the iPhone → "Show this iPhone when on Wi-Fi" → Apply.
 - Have a way to see the log: menu → Show Log (`~/Library/Logs/iPhoneBackupHelper/iPhoneBackupHelper.log`).
 - Know where backups go: `~/Library/Application Support/MobileSync/Backup/<UDID>/`.
@@ -66,6 +66,11 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] **Forget device**: unplugged device → Settings → Forget: its row and settings disappear, its backup folder is untouched. Plug it in again: it comes back with default settings (automatic backups off).
 
 ## 7. Launch at login and settings
+
+- [ ] **Window / notch**: launch the app from Finder: the "iPhone Backup Helper" window opens in front, with a Dock icon. Close it: the Dock icon disappears, the app keeps running (menu-bar icon). Double-click the app again in Finder: the window comes back. Do this also with the menu-bar icon hidden (notch / many icons) and without ever having clicked the icon.
+- [ ] Minimise the window, double-click the app: it is restored. Resize works, the content scrolls when small.
+- [ ] Settings → General → "Show icon in Dock" on: Dock icon stays after all windows are closed; off: it goes away.
+- [ ] **Login item**: with "Launch at login" on, log out and in: no window opens (the log says "launched as login item: true"). If the window opens anyway, SMAppService doesn't set the login-item Apple event: report it.
 
 - [ ] Settings → General → "Launch at login" on: log out and in (or restart): the menu-bar icon is back without opening the app. If macOS asks for approval, System Settings → General → Login Items shows the app.
 - [ ] Turn it off: it no longer starts at login.

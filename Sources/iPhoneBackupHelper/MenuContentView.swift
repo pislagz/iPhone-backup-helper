@@ -3,9 +3,12 @@ import BackupCore
 import SwiftUI
 
 struct MenuContentView: View {
+    enum Style { case popover, window }
+
     @ObservedObject var monitor: DeviceMonitor
     @ObservedObject var backups: BackupController
     @ObservedObject var scheduler: BackupScheduler
+    var style: Style = .popover
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -44,6 +47,12 @@ struct MenuContentView: View {
             }
 
             Divider()
+            if style == .window {
+                Text("Tip: this window also opens when you open the app again from Applications.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("Settings…") {
                     NSApp.activate(ignoringOtherApps: true)
@@ -57,7 +66,23 @@ struct MenuContentView: View {
             }
         }
         .padding(12)
-        .frame(width: 340)
+        .modifier(SizeModifier(style: style))
+    }
+}
+
+private struct SizeModifier: ViewModifier {
+    let style: MenuContentView.Style
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .popover:
+            content.frame(width: 340)
+        case .window:
+            ScrollView {
+                content.frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .frame(minWidth: 340, minHeight: 300)
+        }
     }
 }
 

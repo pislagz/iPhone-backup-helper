@@ -83,6 +83,11 @@ private struct GeneralSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("Appearance") {
+                Toggle("Show icon in Dock", isOn: $store.general.showDockIcon)
+                Text("Off: the Dock icon only appears while a window is open.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Notifications") {
                 Toggle("Backup started", isOn: $store.general.notifyStarted)
                 Toggle("iPhone needs to be unlocked (passcode)", isOn: $store.general.notifyNeedsPasscode)
