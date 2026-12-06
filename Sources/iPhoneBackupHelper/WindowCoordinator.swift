@@ -2,6 +2,13 @@ import AppKit
 import BackupCore
 import SwiftUI
 
+/// Whether the menu-bar icon is currently detected as hidden (drives the warning row in Settings).
+@MainActor
+final class MenuBarIconStatus: ObservableObject {
+    static let shared = MenuBarIconStatus()
+    @Published var hidden = false
+}
+
 /// Owns the app's windows (plain AppKit windows, no SwiftUI scenes, so nothing opens or is restored
 /// by itself), the menu-bar status item and the activation policy, for both app modes.
 @MainActor
@@ -12,6 +19,11 @@ final class WindowCoordinator {
     private var settingsWindow: NSWindow?
     private var statusItem: StatusItemController?
     private var observing = false
+    private var launchCheckDone = false
+    private var noticeShown = false
+    private var hiddenIconNotifier: HiddenIconNotifier?
+    /// Set by the app delegate: the app was started as a login item (no window opens then).
+    var launchedAsLogin = false
 
     private(set) var mode: AppMode = .menuBar
     private(set) var showDockIcon = false
@@ -35,10 +47,83 @@ final class WindowCoordinator {
     private func syncStatusItem() {
         if AppPresentation.hasStatusItem(mode: mode) {
             guard statusItem == nil, let model = AppDelegate.model else { return }
-            statusItem = StatusItemController(model: model, openSettings: { [weak self] in self?.showSettingsWindow() })
+            let item = StatusItemController(model: model, openSettings: { [weak self] in self?.showSettingsWindow() })
+            statusItem = item
+            item.checkAfterLayout { [weak self] state in self?.iconChecked(state) }
         } else {
             statusItem?.remove()
             statusItem = nil
+            MenuBarIconStatus.shared.hidden = false
+        }
+    }
+
+    // MARK: Hidden menu-bar icon
+
+    private func iconChecked(_ state: MenuBarIconState) {
+        guard mode == .menuBar else { return }
+        MenuBarIconStatus.shared.hidden = state.isHidden
+        guard !launchCheckDone else { return }
+        launchCheckDone = true
+        noticeIfNeeded(state)
+    }
+
+    /// Re-reads the icon state (Settings became key, screens changed). No timers.
+    func refreshIconState(reason: String) {
+        guard mode == .menuBar, launchCheckDone, let item = statusItem else { return }
+        MenuBarIconStatus.shared.hidden = item.evaluate(reason: reason).isHidden
+    }
+
+    /// Reopen: the launch check may have found the icon hidden while the notice was not shown yet
+    /// (e.g. the check finished before). Shows it at most once per launch.
+    func noticeOnReopen() {
+        guard mode == .menuBar, launchCheckDone, let item = statusItem else { return }
+        let state = item.evaluate(reason: "reopen")
+        MenuBarIconStatus.shared.hidden = state.isHidden
+        noticeIfNeeded(state)
+    }
+
+    private func noticeIfNeeded(_ state: MenuBarIconState) {
+        guard mode == .menuBar, state.isHidden, !noticeShown, let model = AppDelegate.model,
+              !model.settings.general.suppressHiddenIconNotice else { return }
+        noticeShown = true
+        if let window = settingsWindow, window.isVisible {
+            AppLog.shared.log(.info, "window", "menu bar icon hidden: showing notice sheet")
+            runAlert(on: window, model: model)
+        } else if launchedAsLogin {
+            AppLog.shared.log(.info, "window", "menu bar icon hidden: posting notification (login start)")
+            if hiddenIconNotifier == nil {
+                hiddenIconNotifier = HiddenIconNotifier { [weak self] in self?.showSettingsWindow() }
+            }
+            hiddenIconNotifier?.post { posted in
+                AppLog.shared.log(.info, "window", "hidden-icon notification posted: \(posted)")
+            }
+        } else {
+            AppLog.shared.log(.info, "window", "menu bar icon hidden: showing notice alert")
+            runAlert(on: nil, model: model)
+        }
+    }
+
+    private func runAlert(on window: NSWindow?, model: AppModel) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = HiddenIconNotice.title
+        alert.informativeText = HiddenIconNotice.text
+        alert.addButton(withTitle: HiddenIconNotice.switchButton)
+        alert.addButton(withTitle: HiddenIconNotice.keepButton)
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = HiddenIconNotice.suppressionButton
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            if alert.suppressionButton?.state == .on { model.settings.general.suppressHiddenIconNotice = true }
+            if response == .alertFirstButtonReturn {
+                AppLog.shared.log(.info, "window", "notice: switching to Windows mode")
+                model.settings.general.appMode = .windows
+            }
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            DispatchQueue.main.async { MainActor.assumeIsolated { finish(alert.runModal()) } }
         }
     }
 
@@ -119,6 +204,15 @@ final class WindowCoordinator {
         guard !observing else { return }
         observing = true
         let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let window = note.object as? NSWindow, window === self.settingsWindow else { return }
+                self.refreshIconState(reason: "Settings became key")
+            }
+        }
+        center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshIconState(reason: "screens changed") }
+        }
         for name in [
             NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification,
             NSWindow.didDeminiaturizeNotification,

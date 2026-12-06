@@ -38,17 +38,69 @@ final class StatusItemController: NSObject {
         popover.behavior = .transient
         popover.animates = false
 
-        // The button gets its window a moment after creation; if it never does, the icon isn't shown.
-        DispatchQueue.main.async { [weak self] in
+        AppLog.shared.log(.info, "window", "menu bar status item created")
+    }
+
+    private var removed = false
+
+    /// Checks whether the icon is visible: first after 1.5 s (the menu bar needs time to lay out), and
+    /// if that says hidden, once more 3 s later before deciding. `completion` gets the final state.
+    func checkAfterLayout(completion: @escaping @MainActor (MenuBarIconState) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             MainActor.assumeIsolated {
-                let shown = self?.statusItem.button?.window != nil
-                AppLog.shared.log(.info, "window", "menu bar status item created (button has window: \(shown))")
+                guard let self, !self.removed else { return }
+                let first = self.evaluate(reason: "launch check 1")
+                guard first.isHidden else { return completion(first) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, !self.removed else { return }
+                        completion(self.evaluate(reason: "launch check 2"))
+                    }
+                }
             }
         }
     }
 
+    /// Looks at the status item now and logs the raw values.
+    @discardableResult
+    func evaluate(reason: String) -> MenuBarIconState {
+        let env = ProcessInfo.processInfo.environment
+        if NSScreen.screens.isEmpty || env["GITHUB_ACTIONS"] != nil {
+            AppLog.shared.log(.info, "window", "menu bar icon (\(reason)): unknown (no screen / headless)")
+            return .unknown
+        }
+        let button = statusItem.button
+        let window = button?.window
+        let screen = window?.screen
+        var gap: ClosedRange<CGFloat>?
+        if let screen, #available(macOS 12.0, *),
+           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            // Assumed to be in global screen coordinates; if they look screen-local (origin 0 on a
+            // screen that doesn't start at 0), shift them. Unverified on hardware: the raw values are logged.
+            let offset = (left.minX == 0 && screen.frame.minX != 0) ? screen.frame.minX : 0
+            let lo = left.maxX + offset, hi = right.minX + offset
+            if lo < hi { gap = lo...hi }
+        }
+        let observation = MenuBarIconObservation(
+            hasWindow: window != nil,
+            itemVisible: statusItem.isVisible,
+            occlusionVisible: window?.occlusionState.contains(.visible) ?? false,
+            itemFrame: window?.frame,
+            screenFrame: screen?.frame,
+            notchGap: gap)
+        let state = MenuBarIconVisibility.evaluate(observation)
+        AppLog.shared.log(
+            .info, "window",
+            "menu bar icon (\(reason)): \(state) frame=\(String(describing: observation.itemFrame)) "
+                + "screen=\(String(describing: observation.screenFrame)) "
+                + "occlusionVisible=\(observation.occlusionVisible) itemVisible=\(observation.itemVisible) "
+                + "notchGap=\(String(describing: gap))")
+        return state
+    }
+
     /// Removes the icon from the menu bar.
     func remove() {
+        removed = true
         popover.performClose(nil)
         NSStatusBar.system.removeStatusItem(statusItem)
         AppLog.shared.log(.info, "window", "menu bar status item removed")

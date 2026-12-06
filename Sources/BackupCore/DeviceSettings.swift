@@ -160,12 +160,15 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     public var showDockIcon: Bool
     /// Menu-bar app (default) or the alternative with windows and a permanent Dock icon.
     public var appMode: AppMode
+    /// "Don't show this again" on the notice that the menu-bar icon is hidden by other icons.
+    public var suppressHiddenIconNotice: Bool
 
     public init(
         notifyStarted: Bool = false, notifyNeedsPasscode: Bool = true,
         notifyFinished: Bool = true, notifyFailed: Bool = true,
         showDockIcon: Bool = false,
-        appMode: AppMode = .menuBar
+        appMode: AppMode = .menuBar,
+        suppressHiddenIconNotice: Bool = false
     ) {
         self.notifyStarted = notifyStarted
         self.notifyNeedsPasscode = notifyNeedsPasscode
@@ -173,10 +176,11 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
         self.notifyFailed = notifyFailed
         self.showDockIcon = showDockIcon
         self.appMode = appMode
+        self.suppressHiddenIconNotice = suppressHiddenIconNotice
     }
 
     private enum CodingKeys: String, CodingKey {
-        case notifyStarted, notifyNeedsPasscode, notifyFinished, notifyFailed, showDockIcon, appMode
+        case notifyStarted, notifyNeedsPasscode, notifyFinished, notifyFailed, showDockIcon, appMode, suppressHiddenIconNotice
     }
 
     public init(from decoder: Decoder) throws {
@@ -188,5 +192,6 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
         notifyFailed = (try? c.decodeIfPresent(Bool.self, forKey: .notifyFailed)) ?? d.notifyFailed
         showDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showDockIcon)) ?? d.showDockIcon
         appMode = (try? c.decodeIfPresent(AppMode.self, forKey: .appMode)) ?? d.appMode
+        suppressHiddenIconNotice = (try? c.decodeIfPresent(Bool.self, forKey: .suppressHiddenIconNotice)) ?? d.suppressHiddenIconNotice
     }
 }

@@ -68,6 +68,7 @@ private struct GeneralSettingsView: View {
     @ObservedObject var store: SettingsStore
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @ObservedObject private var iconStatus = MenuBarIconStatus.shared
 
     var body: some View {
         Form {
@@ -88,6 +89,16 @@ private struct GeneralSettingsView: View {
                     Text("Menu bar (default)").tag(AppMode.menuBar)
                     Text("Windows (no menu-bar icon)").tag(AppMode.windows)
                 }
+                if store.general.appMode == .menuBar && iconStatus.hidden {
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text(HiddenIconNotice.settingsWarning).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button(HiddenIconNotice.switchButton) { store.general.appMode = .windows }
+                    }
+                }
+                Text(HiddenIconNotice.windowsModeFootnote)
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(store.general.appMode == .menuBar
                     ? "Click the menu-bar icon for the device list; right-click it for Settings and Quit. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
                     : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Quit or ⌘Q.")

@@ -24,7 +24,7 @@ The app is ad-hoc signed (not notarized), so the first launch needs one extra cl
 
 The app has two modes (Settings → General → **App mode**):
 
-- **Menu bar (default).** The app lives in the menu bar and keeps running there. **Left-click** the iPhone icon for the device list (Back up now, schedule status). **Right-click** (or ctrl-click) it for **Settings…** and **Quit iPhone Backup Helper**. Opening the app from Applications (or double-clicking it again) shows only the **Settings** window; closing that window doesn't quit the app. A login-item start shows no window. The Dock icon only appears while Settings is open (or always, with Settings → General → **Show icon in Dock**). On MacBooks with a notch, macOS can hide the icon when the menu bar is full: remove other menu-bar items, or switch to Windows mode.
+- **Menu bar (default).** The app lives in the menu bar and keeps running there. **Left-click** the iPhone icon for the device list (Back up now, schedule status). **Right-click** (or ctrl-click) it for **Settings…** and **Quit iPhone Backup Helper**. Opening the app from Applications (or double-clicking it again) shows only the **Settings** window; closing that window doesn't quit the app. A login-item start shows no window. The Dock icon only appears while Settings is open (or always, with Settings → General → **Show icon in Dock**). On MacBooks with a notch, macOS can hide the icon when the menu bar is full: remove other menu-bar items, or switch to Windows mode (see Troubleshooting below).
 - **Windows (no menu-bar icon).** No menu-bar icon; the Dock icon is always shown. Opening the app or clicking its Dock icon opens the device window; Settings opens as its own window. Closing windows keeps the app (and its schedules) running; quit with the Quit button, ⌘Q or the Dock menu. The switch applies immediately, no restart.
 
 - **Each device row** shows its name, model, iOS version, battery level (with a bolt while charging), a lock icon if its backups are encrypted, a USB or Wi-Fi icon, and the time of the last backup (Finder backups included). Devices you connected before stay in the list as "Not reachable".
@@ -50,6 +50,10 @@ Restores happen in Finder, as always: select the iPhone → **Restore Backup…*
 - No backup viewer, no snapshots or history, no custom backup location, no automatic updates (to update, install a newer build manually).
 - The Applications list in a *first* backup made by this app may be empty in Finder's backup list. The phone restores from the backup's manifest regardless. (Backups that Finder made earlier keep their list.)
 - Built and unit-tested in CI. Real-device behaviour has to be checked by hand: see [`docs/TESTING.md`](docs/TESTING.md).
+
+## Troubleshooting
+
+- **I can't see the menu-bar icon.** When the menu bar is full, macOS hides the icon (on MacBooks with a notch, extra icons vanish behind the notch). The app still runs. If it detects this, a manual launch shows a notice (and a login-item start posts a notification) with a **Switch to Windows mode** button; Settings › General also shows a warning next to **App mode**. Windows mode needs no menu-bar icon: the app uses a Dock icon and a regular window. Switch any time in Settings › General › App mode. The detection is a heuristic and can be wrong; "Don't show this again" silences the notice.
 
 ## Documents
 

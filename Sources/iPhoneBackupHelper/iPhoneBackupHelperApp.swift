@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Login-item starts stay quiet; manual launches open the window of the current mode.
         let login = WindowCoordinator.launchedAsLoginItem()
         AppLog.shared.log(.info, "app", "launched as login item: \(login)")
+        WindowCoordinator.shared.launchedAsLogin = login
         let mode = model.settings.general.appMode
         if let kind = AppPresentation.windowAtLaunch(mode: mode, launchedAsLoginItem: login) {
             WindowCoordinator.shared.show(kind)
@@ -43,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         WindowCoordinator.shared.show(AppPresentation.windowOnReopen(mode: WindowCoordinator.shared.mode))
+        WindowCoordinator.shared.noticeOnReopen()
         return true
     }
 

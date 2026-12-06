@@ -76,6 +76,10 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] In Windows mode, launch again from Finder: the device window opens (not Settings).
 - [ ] Minimise a window, double-click the app: it is restored. Resize works, the content scrolls when small.
 - [ ] Settings → General → "Show icon in Dock" on (Menu bar mode): Dock icon stays after Settings is closed; off: it goes away.
+- [ ] **Hidden icon (Menu bar mode, notched Mac)**: fill the menu bar until the app's icon is pushed under the notch, then launch from Finder. Settings opens and ~4.5 s later a sheet "…its menu-bar icon is hidden" appears (once). The log has `menu bar icon (launch check 1/2): hidden(...)` with frame/screen/notch values (report them, the heuristics are unverified). With room in the menu bar: no notice.
+- [ ] "Switch to Windows mode" in the notice flips to Windows mode live (Dock icon, no status item) and persists. "Keep menu bar mode" leaves everything. "Don't show this again" sticks across relaunches.
+- [ ] Hidden icon + login start (log out/in): no window, one notification "…hidden by other icons"; clicking it opens Settings. Not shown again if "Don't show again" was ticked, or if notifications are denied.
+- [ ] Settings › General: while the icon is hidden, a warning row with a "Switch to Windows mode" button sits under App mode; it disappears after making room (re-checked when Settings becomes key or the screens change). The Windows-mode footnote is always shown.
 - [ ] **Login item**: with "Launch at login" on, log out and in: no window opens in either mode (the log says "launched as login item: true"; Windows mode shows the Dock icon). If the window opens anyway, SMAppService doesn't set the login-item Apple event: report it.
 
 - [ ] Settings → General → "Launch at login" on: log out and in (or restart): the menu-bar icon is back without opening the app. If macOS asks for approval, System Settings → General → Login Items shows the app.

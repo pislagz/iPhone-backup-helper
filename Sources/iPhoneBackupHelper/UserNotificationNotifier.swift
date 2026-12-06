@@ -53,3 +53,53 @@ final class UserNotificationNotifier: BackupNotifying {
         return minutes < 60 ? "\(minutes) min \(total % 60) s" : "\(minutes / 60) h \(minutes % 60) min"
     }
 }
+
+/// The one-off "your menu-bar icon is hidden" notification (login-item starts, where no window opens).
+/// Clicking it opens Settings. Separate from the backup notifier; the permission is requested there.
+final class HiddenIconNotifier: NSObject, UNUserNotificationCenterDelegate {
+    static let identifier = "hidden-menu-bar-icon"
+    private let center: UNUserNotificationCenter?
+    private let openSettings: @MainActor () -> Void
+
+    init(openSettings: @escaping @MainActor () -> Void) {
+        self.openSettings = openSettings
+        center = Bundle.main.bundleURL.pathExtension == "app" ? UNUserNotificationCenter.current() : nil
+        super.init()
+        center?.delegate = self
+    }
+
+    /// Posts the notification if the user allowed notifications. `completion(posted)` runs on any thread.
+    func post(completion: @escaping @Sendable (Bool) -> Void) {
+        guard let center else { return completion(false) }
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional:
+                let content = UNMutableNotificationContent()
+                content.title = "Menu-bar icon hidden"
+                content.body = HiddenIconNotice.notificationBody
+                let request = UNNotificationRequest(identifier: Self.identifier, content: content, trigger: nil)
+                center.add(request) { error in completion(error == nil) }
+            default:
+                completion(false)
+            }
+        }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if response.notification.request.identifier == Self.identifier {
+            let open = openSettings
+            DispatchQueue.main.async { MainActor.assumeIsolated { open() } }
+        }
+        completionHandler()
+    }
+}

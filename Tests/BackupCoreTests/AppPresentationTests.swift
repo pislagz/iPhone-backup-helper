@@ -72,4 +72,25 @@ final class AppPresentationTests: XCTestCase {
         store.general.showDockIcon = true
         XCTAssertTrue(SettingsStore(fileURL: url).general.showDockIcon)
     }
+
+    func testSuppressHiddenIconNoticeDefaultsAndPersistence() throws {
+        XCTAssertFalse(GeneralSettings().suppressHiddenIconNotice)
+        let old = try JSONDecoder().decode(GeneralSettings.self, from: Data(#"{"notifyFailed": false}"#.utf8))
+        XCTAssertFalse(old.suppressHiddenIconNotice)
+        let wrong = try JSONDecoder().decode(GeneralSettings.self, from: Data(#"{"suppressHiddenIconNotice": "yes"}"#.utf8))
+        XCTAssertFalse(wrong.suppressHiddenIconNotice)
+        let on = GeneralSettings(suppressHiddenIconNotice: true)
+        let back = try JSONDecoder().decode(GeneralSettings.self, from: JSONEncoder().encode(on))
+        XCTAssertTrue(back.suppressHiddenIconNotice)
+    }
+
+    @MainActor
+    func testSuppressHiddenIconNoticeSurvivesStoreReload() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ibh-\(UUID().uuidString)/settings.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = SettingsStore(fileURL: url)
+        store.general.suppressHiddenIconNotice = true
+        XCTAssertTrue(SettingsStore(fileURL: url).general.suppressHiddenIconNotice)
+    }
 }
