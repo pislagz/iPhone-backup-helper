@@ -9,6 +9,10 @@ private final class CountingBlocker: SleepBlocking {
     func end() { ends += 1 }
 }
 
+private final class LogBox: @unchecked Sendable {
+    var lines: [String] = []
+}
+
 private final class MutableClock: @unchecked Sendable {
     var now: Date
     init(_ now: Date) { self.now = now }
@@ -32,7 +36,8 @@ final class AwakeAndOverdueSchedulerTests: XCTestCase {
     private var lastBackups: [String: Date] = [:]
     private var mac = MacState(onACPower: true, freeDiskBytes: 500_000_000_000)
     private var keepAwakeSetting = true
-    private var logLines: [String] = []
+    private let log = LogBox()
+    private var logLines: [String] { log.lines }
 
     private func local(_ text: String) -> Date {
         let formatter = DateFormatter()
@@ -59,7 +64,7 @@ final class AwakeAndOverdueSchedulerTests: XCTestCase {
         let clock = MutableClock(local(start))
         self.clock = clock
         blocker = CountingBlocker()
-        keeper = WindowAwakeKeeper(blocker: blocker, log: { [unowned self] _, text in self.logLines.append(text) })
+        keeper = WindowAwakeKeeper(blocker: blocker, log: { [log] _, text in log.lines.append(text) })
         let controller = BackupController(
             engine: UnimplementedBackupEngine(), notifier: nil, sleepBlocker: nil,
             history: BackupHistoryStore(fileURL: nil), clock: { clock.now })
