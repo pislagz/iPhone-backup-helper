@@ -5,7 +5,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 ## Setup
 
 - A Mac on macOS 13 or later (ideally also one on the newest macOS). An iPhone on a current iOS, and if you can, a second device (an older iPhone or an iPad) for the queue test.
-- Install the CI artifact as in the README (right-click → Open, Full Disk Access, restart the app). After launch a window opens; the menu-bar icon may be hidden by the notch.
+- Install the CI artifact as in the README (right-click → Open, Full Disk Access, restart the app). After launch the Settings window opens (Menu bar mode); the menu-bar icon may be hidden by the notch.
 - Pair the iPhone with this Mac (tap "Trust" on the phone). For Wi-Fi: Finder → select the iPhone → "Show this iPhone when on Wi-Fi" → Apply.
 - Have a way to see the log: menu → Show Log (`~/Library/Logs/iPhoneBackupHelper/iPhoneBackupHelper.log`).
 - Know where backups go: `~/Library/Application Support/MobileSync/Backup/<UDID>/`.
@@ -67,11 +67,16 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 ## 7. Launch at login and settings
 
-- [ ] **Window / notch**: launch the app from Finder: the "iPhone Backup Helper" window opens in front, with a Dock icon. Close it: the Dock icon disappears, the app keeps running (menu-bar icon). Double-click the app again in Finder: the window comes back. Do this also with the menu-bar icon hidden (notch / many icons) and without ever having clicked the icon.
-- [ ] **Menu-bar icon not rendered**: on macOS 26 turn the app off in System Settings › Menu Bar › "Allow in the Menu Bar" (and relaunch). The window must still open, about 1 s after launch, via the AppKit fallback; Settings… in it must work; double-clicking the app again must not create a second window. The log (Show Log) has `menu bar label appeared` when the icon is rendered; if absent, it has `menu bar label did not appear within 1 s … using AppKit fallback window`. Report which line you see, with the macOS version.
-- [ ] Minimise the window, double-click the app: it is restored. Resize works, the content scrolls when small.
-- [ ] Settings → General → "Show icon in Dock" on: Dock icon stays after all windows are closed; off: it goes away.
-- [ ] **Login item**: with "Launch at login" on, log out and in: no window opens (the log says "launched as login item: true"). If the window opens anyway, SMAppService doesn't set the login-item Apple event: report it.
+- [ ] **Menu bar mode (default)**: launch the app from Finder: only the Settings window opens (never the device-list window), with a Dock icon. Close it: Dock icon disappears, **the app keeps running** (menu-bar icon still there; check Activity Monitor). Double-click the app again: Settings comes back, still no device window.
+- [ ] **Left click** on the menu-bar icon: popover with the device list. Click elsewhere: it closes. Its Settings… button opens Settings and closes the popover.
+- [ ] **Right click** (and ctrl-click) on the icon: menu with "Settings…", a separator and "Quit iPhone Backup Helper". Settings… opens Settings; Quit quits (during a backup: the backup is cancelled cleanly first, as before).
+- [ ] The log (Show Log) has `menu bar status item created (button has window: true)`. If the icon is hidden by the notch it may say false: report it with the macOS version.
+- [ ] **Windows mode**: Settings → General → App mode → "Windows (no menu-bar icon)". The menu-bar icon disappears at once, the Dock icon stays, Settings stays open. Click the Dock icon: the device window opens (Back up now, Settings…, Show Log, Quit). Close all windows: the app keeps running (Dock icon stays); Dock click brings the window back. ⌘Q and the Dock menu's Quit both quit.
+- [ ] Switch back to "Menu bar (default)" with the device window open: it closes, the icon appears at once, Settings stays open. Quit and relaunch: the chosen mode persists.
+- [ ] In Windows mode, launch again from Finder: the device window opens (not Settings).
+- [ ] Minimise a window, double-click the app: it is restored. Resize works, the content scrolls when small.
+- [ ] Settings → General → "Show icon in Dock" on (Menu bar mode): Dock icon stays after Settings is closed; off: it goes away.
+- [ ] **Login item**: with "Launch at login" on, log out and in: no window opens in either mode (the log says "launched as login item: true"; Windows mode shows the Dock icon). If the window opens anyway, SMAppService doesn't set the login-item Apple event: report it.
 
 - [ ] Settings → General → "Launch at login" on: log out and in (or restart): the menu-bar icon is back without opening the app. If macOS asks for approval, System Settings → General → Login Items shows the app.
 - [ ] Turn it off: it no longer starts at login.

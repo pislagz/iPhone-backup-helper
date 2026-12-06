@@ -3,38 +3,19 @@ import BackupCore
 import Combine
 import SwiftUI
 
+/// Plain AppKit entry point: no SwiftUI scenes, so no window is ever opened or restored by itself
+/// and the menu-bar icon is an NSStatusItem (see `StatusItemController`).
 @main
-struct iPhoneBackupHelperApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel()
+enum EntryPoint {
+    @MainActor static let delegate = AppDelegate()
 
-    var body: some Scene {
-        MenuBarExtra {
-            MenuContentView(
-                monitor: model.monitor, backups: model.backups, scheduler: model.scheduler)
-        } label: {
-            MenuBarLabel()
+    static func main() {
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            app.delegate = delegate
+            app.run()
         }
-        .menuBarExtraStyle(.window)
-
-        // The same content as the popover, for Macs where the notch hides the menu-bar icon.
-        Window(AppPresentation.mainWindowTitle, id: MainWindow.id) {
-            MenuContentView(
-                monitor: model.monitor, backups: model.backups, scheduler: model.scheduler,
-                style: .window)
-        }
-        .windowResizability(.contentMinSize)
-        .defaultSize(width: 400, height: 460)
-
-        Window(AppPresentation.settingsWindowTitle, id: SettingsWindow.id) {
-            SettingsView(model: model)
-        }
-        .windowResizability(.contentSize)
     }
-}
-
-enum SettingsWindow {
-    static let id = "settings"
 }
 
 /// Makes quitting safe while a backup runs: cancel it, wait for the cleanup (partial files removed,
@@ -42,30 +23,64 @@ enum SettingsWindow {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by `AppModel.init`.
     @MainActor static weak var model: AppModel?
+    @MainActor private var ownedModel: AppModel?
 
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Login-item starts stay quiet in the menu bar; manual launches show the window.
+        installMainMenu()
+        let model = AppModel() // applies the mode: status item, activation policy
+        ownedModel = model
+        // Login-item starts stay quiet; manual launches open the window of the current mode.
         let login = WindowCoordinator.launchedAsLoginItem()
         AppLog.shared.log(.info, "app", "launched as login item: \(login)")
-        if AppPresentation.shouldOpenWindowAtLaunch(launchedAsLoginItem: login) {
-            WindowCoordinator.shared.showMainWindow()
-        } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                WindowCoordinator.shared.hideAppWindows()
-            }
+        let mode = model.settings.general.appMode
+        if let kind = AppPresentation.windowAtLaunch(mode: mode, launchedAsLoginItem: login) {
+            WindowCoordinator.shared.show(kind)
         }
     }
 
-    /// Double-clicking the app again (or its Dock icon) shows the window.
+    /// Double-clicking the app again (or its Dock icon) opens the window of the current mode.
     @MainActor
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        WindowCoordinator.shared.showMainWindow()
+        WindowCoordinator.shared.show(AppPresentation.windowOnReopen(mode: WindowCoordinator.shared.mode))
         return true
     }
 
-    /// Closing the windows must never quit the app (it lives in the menu bar).
+    /// Closing the windows must never quit the app (backups and schedules keep running).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// The Dock icon's menu (Quit is added by macOS).
+    @MainActor
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        if WindowCoordinator.shared.mode == .windows {
+            menu.addItem(withTitle: "Show Devices", action: #selector(showMain), keyEquivalent: "").target = self
+        }
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: "").target = self
+        return menu
+    }
+
+    @MainActor @objc private func showMain() { WindowCoordinator.shared.showMainWindow() }
+    @MainActor @objc func showSettings() { WindowCoordinator.shared.showSettingsWindow() }
+
+    /// A minimal main menu: gives Windows mode (and the Settings window) ⌘Q, ⌘, and text editing keys.
+    @MainActor
+    private func installMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem(); main.addItem(appItem)
+        let app = NSMenu(); appItem.submenu = app
+        let settings = app.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit iPhone Backup Helper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let editItem = NSMenuItem(); main.addItem(editItem)
+        let edit = NSMenu(title: "Edit"); editItem.submenu = edit
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        NSApp.mainMenu = main
+    }
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -116,9 +131,13 @@ final class AppModel: ObservableObject {
         self.scheduler = scheduler
         AppDelegate.model = self
 
-        WindowCoordinator.shared.showDockIcon = settings.general.showDockIcon
+        WindowCoordinator.shared.configure(
+            mode: settings.general.appMode, showDockIcon: settings.general.showDockIcon)
+        // Mode and Dock-icon changes apply at once (@Published fires before the value is stored).
         settings.$general.dropFirst().sink { general in
-            Task { @MainActor in WindowCoordinator.shared.showDockIcon = general.showDockIcon }
+            Task { @MainActor in
+                WindowCoordinator.shared.configure(mode: general.appMode, showDockIcon: general.showDockIcon)
+            }
         }.store(in: &cancellables)
 
         monitor.start()

@@ -9,9 +9,7 @@ struct MenuContentView: View {
     @ObservedObject var backups: BackupController
     @ObservedObject var scheduler: BackupScheduler
     var style: Style = .popover
-    /// Overrides how Settings opens (the AppKit fallback window has no SwiftUI `openWindow`).
-    var openSettings: (() -> Void)?
-    @Environment(\.openWindow) private var openWindow
+    var openSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -49,18 +47,8 @@ struct MenuContentView: View {
             }
 
             Divider()
-            if style == .window {
-                Text("Tip: this window also opens when you open the app again from Applications.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             HStack {
-                Button("Settings…") {
-                    if let openSettings { openSettings(); return }
-                    NSApp.activate(ignoringOtherApps: true)
-                    openWindow(id: SettingsWindow.id)
-                }
+                Button("Settings…") { openSettings() }
                 Button("Show Log") { LogViewer.reveal() }
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }

@@ -8,27 +8,41 @@ public enum PresentationPolicy: Equatable, Sendable {
     case regular
 }
 
+/// How the app presents itself (Settings → General → "App mode").
+public enum AppMode: String, Codable, CaseIterable, Sendable {
+    /// Menu-bar icon (left click: popover, right click: Settings/Quit). Dock icon only while Settings is open.
+    case menuBar
+    /// No menu-bar icon: Dock icon always, a main window with the device list, and Settings as its own window.
+    case windows
+}
+
+/// Which of the app's windows to open.
+public enum AppWindowKind: Equatable, Sendable {
+    case main
+    case settings
+}
+
 /// Pure decisions about how the app presents itself.
 public enum AppPresentation {
-    /// Regular (Dock icon) while one of our windows is visible or when the user wants the icon
-    /// permanently; accessory otherwise.
-    public static func policy(showDockIcon: Bool, hasVisibleAppWindow: Bool) -> PresentationPolicy {
-        (showDockIcon || hasVisibleAppWindow) ? .regular : .accessory
+    /// Whether the app has a menu-bar status item.
+    public static func hasStatusItem(mode: AppMode) -> Bool { mode == .menuBar }
+
+    /// Windows mode always shows the Dock icon. Menu-bar mode: regular (Dock icon) while one of our
+    /// windows is visible or when the user wants the icon permanently; accessory otherwise.
+    public static func policy(mode: AppMode, showDockIcon: Bool, hasVisibleAppWindow: Bool) -> PresentationPolicy {
+        if mode == .windows { return .regular }
+        return (showDockIcon || hasVisibleAppWindow) ? .regular : .accessory
     }
 
-    /// The main window opens on a manual launch, but not when the login item started the app
-    /// (that should stay quiet in the menu bar). When unsure, the caller passes `false` → window shown.
-    public static func shouldOpenWindowAtLaunch(launchedAsLoginItem: Bool) -> Bool {
-        !launchedAsLoginItem
+    /// The window opened by a manual launch (nil: none). A login-item start stays quiet in both modes.
+    /// Menu-bar mode opens only Settings, never the main window.
+    public static func windowAtLaunch(mode: AppMode, launchedAsLoginItem: Bool) -> AppWindowKind? {
+        launchedAsLoginItem ? nil : windowOnReopen(mode: mode)
     }
 
-    /// Whether a window belongs to the app's own windows (main or settings), by title or SwiftUI
-    /// identifier. Menu-bar popover panels and system windows must not count.
-    public static func isAppWindow(identifier: String?, title: String) -> Bool {
-        if title == mainWindowTitle || title == settingsWindowTitle { return true }
-        guard let identifier else { return false }
-        return identifier.hasPrefix("main-") || identifier == "main"
-            || identifier.hasPrefix("settings-") || identifier == "settings"
+    /// The window opened when the user opens the app again (double-click, Dock icon click).
+    public static func windowOnReopen(mode: AppMode) -> AppWindowKind {
+        mode == .menuBar ? .settings : .main
     }
 
     public static let mainWindowTitle = "iPhone Backup Helper"

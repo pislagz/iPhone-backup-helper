@@ -22,9 +22,10 @@ The app is ad-hoc signed (not notarized), so the first launch needs one extra cl
 
 ## Use
 
-After a manual launch (and whenever you open the app again from Applications or the Dock) a **window** opens with the same content as the menu-bar popover. This matters on MacBooks with a notch: when the menu bar is full, macOS can hide the app's icon behind the notch. Use the window, or Settings → General → **Show icon in Dock**. While a window is open the app has a Dock icon (and shows in ⌘-Tab); closing the window doesn't quit the app. When started by the login item the app stays quiet in the menu bar.
+The app has two modes (Settings → General → **App mode**):
 
-Otherwise click the iPhone icon in the menu bar.
+- **Menu bar (default).** The app lives in the menu bar and keeps running there. **Left-click** the iPhone icon for the device list (Back up now, schedule status). **Right-click** (or ctrl-click) it for **Settings…** and **Quit iPhone Backup Helper**. Opening the app from Applications (or double-clicking it again) shows only the **Settings** window; closing that window doesn't quit the app. A login-item start shows no window. The Dock icon only appears while Settings is open (or always, with Settings → General → **Show icon in Dock**). On MacBooks with a notch, macOS can hide the icon when the menu bar is full: remove other menu-bar items, or switch to Windows mode.
+- **Windows (no menu-bar icon).** No menu-bar icon; the Dock icon is always shown. Opening the app or clicking its Dock icon opens the device window; Settings opens as its own window. Closing windows keeps the app (and its schedules) running; quit with the Quit button, ⌘Q or the Dock menu. The switch applies immediately, no restart.
 
 - **Each device row** shows its name, model, iOS version, battery level (with a bolt while charging), a lock icon if its backups are encrypted, a USB or Wi-Fi icon, and the time of the last backup (Finder backups included). Devices you connected before stay in the list as "Not reachable".
 - **Back up now** starts a backup immediately. A progress bar and a Cancel button appear while it runs. If another device is being backed up, this one shows **Queued** and starts when its turn comes (one backup at a time; Cancel removes it from the queue).

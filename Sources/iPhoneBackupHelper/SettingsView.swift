@@ -84,8 +84,19 @@ private struct GeneralSettingsView: View {
                 }
             }
             Section("Appearance") {
+                Picker("App mode", selection: $store.general.appMode) {
+                    Text("Menu bar (default)").tag(AppMode.menuBar)
+                    Text("Windows (no menu-bar icon)").tag(AppMode.windows)
+                }
+                Text(store.general.appMode == .menuBar
+                    ? "Click the menu-bar icon for the device list; right-click it for Settings and Quit. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
+                    : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Quit or ⌘Q.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Show icon in Dock", isOn: $store.general.showDockIcon)
-                Text("Off: the Dock icon only appears while a window is open.")
+                    .disabled(store.general.appMode == .windows)
+                Text(store.general.appMode == .windows
+                    ? "Always on in Windows mode."
+                    : "Off: the Dock icon only appears while the Settings window is open.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Notifications") {

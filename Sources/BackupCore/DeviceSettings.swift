@@ -158,21 +158,25 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     /// Keep the app's Dock icon (regular activation policy) permanently. Off by default: the app is
     /// a menu-bar app and only shows a Dock icon while one of its windows is open.
     public var showDockIcon: Bool
+    /// Menu-bar app (default) or the alternative with windows and a permanent Dock icon.
+    public var appMode: AppMode
 
     public init(
         notifyStarted: Bool = false, notifyNeedsPasscode: Bool = true,
         notifyFinished: Bool = true, notifyFailed: Bool = true,
-        showDockIcon: Bool = false
+        showDockIcon: Bool = false,
+        appMode: AppMode = .menuBar
     ) {
         self.notifyStarted = notifyStarted
         self.notifyNeedsPasscode = notifyNeedsPasscode
         self.notifyFinished = notifyFinished
         self.notifyFailed = notifyFailed
         self.showDockIcon = showDockIcon
+        self.appMode = appMode
     }
 
     private enum CodingKeys: String, CodingKey {
-        case notifyStarted, notifyNeedsPasscode, notifyFinished, notifyFailed, showDockIcon
+        case notifyStarted, notifyNeedsPasscode, notifyFinished, notifyFailed, showDockIcon, appMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -183,5 +187,6 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
         notifyFinished = (try? c.decodeIfPresent(Bool.self, forKey: .notifyFinished)) ?? d.notifyFinished
         notifyFailed = (try? c.decodeIfPresent(Bool.self, forKey: .notifyFailed)) ?? d.notifyFailed
         showDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showDockIcon)) ?? d.showDockIcon
+        appMode = (try? c.decodeIfPresent(AppMode.self, forKey: .appMode)) ?? d.appMode
     }
 }
