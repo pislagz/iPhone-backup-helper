@@ -206,7 +206,11 @@ final class WindowCoordinator {
         let center = NotificationCenter.default
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self, let window = note.object as? NSWindow, window === self.settingsWindow else { return }
+                guard let self, let window = note.object as? NSWindow else { return }
+                if window === self.settingsWindow || window === self.mainWindow {
+                    AppDelegate.model?.monitor.recheckBackupFolders() // deleted/changed backups, Full Disk Access
+                }
+                guard window === self.settingsWindow else { return }
                 self.refreshIconState(reason: "Settings became key")
             }
         }

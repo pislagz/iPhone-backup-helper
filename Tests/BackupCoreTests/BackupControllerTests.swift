@@ -471,3 +471,78 @@ private final class Seen: @unchecked Sendable {
     func append(_ value: TimeInterval) { lock.lock(); items.append(value); lock.unlock() }
     var values: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return items }
 }
+
+// MARK: - Locked devices and deleted backups
+
+extension BackupControllerTests {
+    func testALockedDeviceIsNotRefusedAndTheBackupStarts() async {
+        let controller = BackupController(
+            engine: ClosureEngine { _, _ in BackupSummary(duration: 1, bytesWritten: 5) },
+            notifier: nil, sleepBlocker: nil)
+        let locked = device("L", issue: .locked)
+        XCTAssertNil(controller.refusal(for: locked))
+        XCTAssertTrue(controller.canStart(locked))
+        XCTAssertTrue(controller.start(locked), "Back up now works on a locked iPhone")
+        await waitUntil { controller.jobs.isEmpty }
+        XCTAssertEqual(controller.results["L"]?.kind, .success(bytes: 5))
+        // Other issues still refuse.
+        XCTAssertNotNil(controller.refusal(for: device("T", issue: .needsTrust)))
+        XCTAssertNotNil(controller.refusal(for: device("X", issue: .unreachable("x"))))
+        XCTAssertNotNil(controller.refusal(for: device("G", reachable: false, issue: .locked)))
+    }
+
+    func testAStartThatFailsBecauseTheDeviceIsLockedIsAFailedAttemptThatGatesTheRetry() async {
+        let history = BackupHistoryStore(fileURL: nil)
+        let controller = BackupController(
+            engine: ClosureEngine { _, _ in
+                throw BackupError.failed("The iPhone refused to start the backup because it is locked (lockdown error -17, PasswordProtected).")
+            },
+            notifier: nil, sleepBlocker: nil, history: history)
+        XCTAssertTrue(controller.start(device("L", issue: .locked)))
+        await waitUntil { controller.jobs.isEmpty }
+        XCTAssertTrue(controller.results["L"]?.isProblem == true)
+        XCTAssertNotNil(controller.lastFailedAttempt(for: "L"), "the normal retry interval applies")
+        XCTAssertNil(controller.lastSuccess(for: "L"))
+    }
+
+    func testAQueuedLockedDeviceStillStartsWhenItsTurnComes() async {
+        let gate = Gate()
+        let controller = BackupController(
+            engine: ClosureEngine { target, _ in
+                if target.udid == "A" { await gate.wait() }
+                return BackupSummary(duration: 1, bytesWritten: 1)
+            },
+            notifier: nil, sleepBlocker: nil)
+        let b = device("B", issue: .locked)
+        controller.deviceLookup = { $0 == "B" ? b : nil }
+        XCTAssertTrue(controller.start(device("A")))
+        XCTAssertTrue(controller.start(b))
+        XCTAssertTrue(controller.isQueued("B"))
+        await gate.release()
+        await waitUntil { controller.jobs.isEmpty && controller.queue.isEmpty }
+        XCTAssertEqual(controller.results["B"]?.kind, .success(bytes: 1))
+    }
+
+    func testADeletedBackupFolderForgetsTheRecordedSuccessButNotWhileRunning() async {
+        let history = BackupHistoryStore(fileURL: nil)
+        let controller = BackupController(
+            engine: ClosureEngine { _, _ in BackupSummary(duration: 1, bytesWritten: 1) },
+            notifier: nil, sleepBlocker: nil, history: history)
+        XCTAssertTrue(controller.start(device("A")))
+        await waitUntil { controller.jobs.isEmpty }
+        XCTAssertNotNil(controller.lastSuccess(for: "A"))
+        controller.backupFolderMissing(udid: "A")
+        XCTAssertNil(controller.lastSuccess(for: "A"), "the folder is the source of truth")
+
+        let gate = Gate()
+        let slow = BackupController(
+            engine: ClosureEngine { _, _ in await gate.wait(); return BackupSummary(duration: 1, bytesWritten: 1) },
+            notifier: nil, sleepBlocker: nil, history: history)
+        history.recordSuccess("B", at: Date())
+        XCTAssertTrue(slow.start(device("B")))
+        slow.backupFolderMissing(udid: "B") // a running backup creates the folder: ignore
+        XCTAssertNotNil(slow.lastSuccess(for: "B"))
+        await gate.release()
+        await waitUntil { slow.jobs.isEmpty }
+    }
+}

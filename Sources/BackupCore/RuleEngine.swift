@@ -57,21 +57,28 @@ public enum RuleEngine {
 
         let kind = device.isTablet ? "iPad" : "iPhone"
         guard device.isReachable else { return .wait("Waiting: \(kind) not connected") }
+        // A locked iPhone is NOT a wait condition: the backup starts anyway (with the escrow bag) and the
+        // iPhone shows its passcode prompt on the lock screen. If the start really fails because the device
+        // is locked, that is a failed attempt and the normal retry applies.
         if let issue = device.issue {
             switch issue {
             case .needsTrust: return .wait("Waiting: tap Trust on the \(kind)")
-            case .locked: return .wait("Waiting: unlock the \(kind)")
+            case .locked: break
             case .unreachable: return .wait("Waiting: \(kind) not responding")
             }
         }
         if settings.connectionPolicy == .usbOnly, !device.connections.contains(.usb) {
             return .wait("Waiting: connect by USB (Wi-Fi backups are off)")
         }
-        if settings.minBatteryPercent > 0 {
-            guard let battery = device.battery else { return .wait("Waiting: battery level not known yet") }
-            let exempt = battery.isCharging && settings.ignoreBatteryIfCharging
-            if battery.level < settings.minBatteryPercent, !exempt {
-                return .wait("Waiting: battery \(battery.level)% < \(settings.minBatteryPercent)%")
+        if settings.batteryLimitEnabled {
+            if let battery = device.battery {
+                let exempt = battery.isCharging && settings.ignoreBatteryIfCharging
+                if battery.level < settings.minBatteryPercent, !exempt {
+                    return .wait("Waiting: battery \(battery.level)% < \(settings.minBatteryPercent)%")
+                }
+            } else if device.issue != .locked {
+                // (A locked iPhone can't be read; its level is unknown and must not block the backup.)
+                return .wait("Waiting: battery level not known yet")
             }
         }
         if settings.requireACPower, mac.onACPower == false {
@@ -84,6 +91,18 @@ public enum RuleEngine {
             }
         }
         return .run
+    }
+
+    /// True when automatic backups are on and the device is due right now: inside its window (or the
+    /// whole day when it has none) and not yet backed up for it. Ignores conditions (battery, power, ...),
+    /// connection and retry gating. Used to keep the Mac awake.
+    public static func isDue(
+        now: Date, calendar: Calendar = .current, settings: DeviceSettings, lastBackup: Date?
+    ) -> Bool {
+        guard settings.enabled else { return false }
+        let planner = Planner(now: now, calendar: calendar, settings: settings, lastBackup: lastBackup.map { min($0, now) })
+        guard let slot = planner.nextSlot() else { return false }
+        return slot.start <= now
     }
 
     // MARK: - Schedule planning
@@ -134,6 +153,16 @@ public enum RuleEngine {
             return last.addingTimeInterval(TimeInterval(settings.minIntervalHours) * 3_600)
         }
 
+        /// Earliest moment a backup counts for `day` under the daily/weekly rules: the start of the day or,
+        /// with a window that runs past midnight, the end of the previous day's window.
+        func coverStart(for day: Date) -> Date {
+            var lower = calendar.startOfDay(for: day)
+            if hasWindow, let previous = calendar.date(byAdding: .day, value: -1, to: lower) {
+                lower = max(lower, window(on: previous).end)
+            }
+            return lower
+        }
+
         /// First moment (>= window start) at which the frequency rule makes a backup due for the window of `day`.
         func dueMoment(for day: Date) -> Date? {
             switch settings.frequency {
@@ -143,11 +172,7 @@ public enum RuleEngine {
                 }
                 // Once per calendar day: a backup made on or after this day's start counts. With a window
                 // that runs past midnight, a backup in its after-midnight part belongs to the previous day.
-                var lower = calendar.startOfDay(for: day)
-                if hasWindow, let previous = calendar.date(byAdding: .day, value: -1, to: lower) {
-                    lower = max(lower, window(on: previous).end)
-                }
-                if let last = lastBackup, last >= lower { return nil }
+                if let last = lastBackup, last >= coverStart(for: day) { return nil }
                 return .distantPast
             case .everyHours:
                 guard let last = lastBackup else { return .distantPast }

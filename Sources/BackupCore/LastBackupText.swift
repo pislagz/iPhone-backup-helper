@@ -27,6 +27,22 @@ public enum LastBackupText {
         return "\(day.string(from: date)) at \(clock)"
     }
 
+    /// Date without the time, for "No backup since 30 Nov": "today", "yesterday", "30 Nov", "30 Nov 2025".
+    public static func day(
+        _ date: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) { return "yesterday" }
+        let day = DateFormatter()
+        day.locale = locale
+        day.calendar = calendar
+        day.timeZone = calendar.timeZone
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        day.setLocalizedDateFormatFromTemplate(sameYear ? "d MMM" : "d MMM yyyy")
+        return day.string(from: date)
+    }
+
     public static func size(_ bytes: Int64?) -> String? {
         guard let bytes, bytes > 0 else { return nil }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

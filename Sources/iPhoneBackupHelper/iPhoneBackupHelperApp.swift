@@ -133,7 +133,10 @@ final class AppModel: ObservableObject {
             devices: { [monitor] in monitor.devices },
             settings: { [settings] in settings.settings(for: $0) },
             lastBackup: { folder.lastBackupDate(udid: $0) },
-            macState: { MacState.current(backupRoot: folder.root) })
+            macState: { MacState.current(backupRoot: folder.root) },
+            awakeKeeper: WindowAwakeKeeper(),
+            keepAwakeEnabled: { [settings] in settings.general.keepAwakeDuringWindows })
+        monitor.onBackupFolderMissing = { [weak backups] udid in backups?.backupFolderMissing(udid: udid) }
         self.settings = settings
         self.monitor = monitor
         self.backups = backups
@@ -143,9 +146,10 @@ final class AppModel: ObservableObject {
         WindowCoordinator.shared.configure(
             mode: settings.general.appMode, showDockIcon: settings.general.showDockIcon)
         // Mode and Dock-icon changes apply at once (@Published fires before the value is stored).
-        settings.$general.dropFirst().sink { general in
+        settings.$general.dropFirst().sink { [weak scheduler] general in
             Task { @MainActor in
                 WindowCoordinator.shared.configure(mode: general.appMode, showDockIcon: general.showDockIcon)
+                scheduler?.evaluate() // e.g. "keep the Mac awake" toggled
             }
         }.store(in: &cancellables)
 

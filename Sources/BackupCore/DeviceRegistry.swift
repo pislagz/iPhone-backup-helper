@@ -19,6 +19,7 @@ public struct DeviceRegistry: Sendable {
         var lastBackup: Date?
         var backupSize: Int64?
         var lastSeen: Date?
+        var firstSeen: Date?
         var nextProbe: Date?
         var probing = false
         /// Bumped on every attach and detach; a probe result is only applied when its tag still matches.
@@ -31,7 +32,7 @@ public struct DeviceRegistry: Sendable {
     public init(known: [KnownDevice] = [], timing: Timing = Timing()) {
         self.timing = timing
         for device in known {
-            entries[device.udid] = Entry(known: device, lastBackup: device.lastBackup, backupSize: device.backupSize, lastSeen: device.lastSeen)
+            entries[device.udid] = Entry(known: device, lastBackup: device.lastBackup, backupSize: device.backupSize, lastSeen: device.lastSeen, firstSeen: device.firstSeen)
         }
     }
 
@@ -52,6 +53,7 @@ public struct DeviceRegistry: Sendable {
             }
             entry.connections = conns
             entry.lastSeen = now
+            if entry.firstSeen == nil { entry.firstSeen = now }
             entries[udid] = entry
         }
         for udid in entries.keys where byUDID[udid] == nil {
@@ -72,6 +74,7 @@ public struct DeviceRegistry: Sendable {
             if let seen = entry.lastSeen { known.lastSeen = seen }
             known.lastBackup = entry.lastBackup
             known.backupSize = entry.backupSize
+            known.firstSeen = entry.firstSeen
             return known
         }
     }
@@ -120,7 +123,8 @@ public struct DeviceRegistry: Sendable {
             entry.nextProbe = now.addingTimeInterval(timing.detailInterval)
             let known = KnownDevice(
                 udid: udid, name: details.name, productType: details.productType,
-                productVersion: details.productVersion, encryption: details.encryption, lastSeen: now)
+                productVersion: details.productVersion, encryption: details.encryption, lastSeen: now,
+                firstSeen: entry.firstSeen)
             if entry.known.map({ Self.differsIgnoringLastSeen($0, known) }) ?? true { toPersist = known }
             entry.known = known
         case .failure(let issue):
@@ -152,6 +156,16 @@ public struct DeviceRegistry: Sendable {
         return true
     }
 
+    /// The backup folder is gone (deleted in Finder): forget the cached date and size so the row shows
+    /// "Last backup: never". Returns true when something changed.
+    @discardableResult
+    public mutating func clearBackup(udid: String) -> Bool {
+        guard let entry = entries[udid], entry.lastBackup != nil || entry.backupSize != nil else { return false }
+        entries[udid]?.lastBackup = nil
+        entries[udid]?.backupSize = nil
+        return true
+    }
+
     /// nil (unreadable) keeps the cached size.
     @discardableResult
     public mutating func applyBackupSize(udid: String, size: Int64?) -> Bool {
@@ -180,7 +194,8 @@ public struct DeviceRegistry: Sendable {
                 lastBackup: entry.lastBackup,
                 backupSize: entry.backupSize,
                 issue: entry.issue,
-                lastSeen: entry.lastSeen)
+                lastSeen: entry.lastSeen,
+                firstSeen: entry.firstSeen)
         }.sorted {
             if $0.isReachable != $1.isReachable { return $0.isReachable }
             let order = $0.name.localizedCaseInsensitiveCompare($1.name)
@@ -193,6 +208,7 @@ public struct DeviceRegistry: Sendable {
         a.lastSeen = b.lastSeen
         a.lastBackup = b.lastBackup
         a.backupSize = b.backupSize
+        a.firstSeen = b.firstSeen
         return a != b
     }
 }

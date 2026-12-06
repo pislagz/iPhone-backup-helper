@@ -146,3 +146,51 @@ final class DeviceRegistryBackupInfoTests: XCTestCase {
         XCTAssertEqual(registry.knownDevices().first?.backupSize, 7)
     }
 }
+
+final class DeviceRegistryBackupFolderTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testClearBackupForgetsDateAndSize() {
+        var registry = DeviceRegistry()
+        registry.applyConnections([ConnectedDevice(udid: "U", connection: .usb)], now: t0)
+        registry.applyLastBackup(udid: "U", date: t0)
+        registry.applyBackupSize(udid: "U", size: 123)
+        XCTAssertTrue(registry.clearBackup(udid: "U"))
+        XCTAssertNil(registry.states().first?.lastBackup)
+        XCTAssertNil(registry.states().first?.backupSize)
+        XCTAssertFalse(registry.clearBackup(udid: "U"), "nothing left to clear")
+        XCTAssertFalse(registry.clearBackup(udid: "unknown"))
+        // A nil date from a readable-but-unfinished backup still keeps a known date (unchanged behaviour).
+        registry.applyLastBackup(udid: "U", date: t0)
+        XCTAssertFalse(registry.applyLastBackup(udid: "U", date: nil))
+        XCTAssertEqual(registry.states().first?.lastBackup, t0)
+    }
+
+    func testFirstSeenIsStampedOnceAndPersisted() {
+        var registry = DeviceRegistry()
+        registry.applyConnections([ConnectedDevice(udid: "U", connection: .usb)], now: t0)
+        registry.applyRead(
+            udid: "U", result: .success(DeviceDetails(name: "P", encryption: .unknown)), now: t0)
+        registry.applyConnections([ConnectedDevice(udid: "U", connection: .usb)], now: t0.addingTimeInterval(500))
+        XCTAssertEqual(registry.states().first?.firstSeen, t0)
+        XCTAssertEqual(registry.knownDevices().first?.firstSeen, t0)
+
+        // Reloaded from disk: kept; a device saved by an older version gets stamped when next seen.
+        var reloaded = DeviceRegistry(known: registry.knownDevices())
+        XCTAssertEqual(reloaded.states().first?.firstSeen, t0)
+        var old = registry.knownDevices()
+        old[0].firstSeen = nil
+        reloaded = DeviceRegistry(known: old)
+        XCTAssertNil(reloaded.states().first?.firstSeen)
+        reloaded.applyConnections([ConnectedDevice(udid: "U", connection: .usb)], now: t0.addingTimeInterval(900))
+        XCTAssertEqual(reloaded.states().first?.firstSeen, t0.addingTimeInterval(900))
+    }
+
+    func testAnUnchangedReadDoesNotRequestPersistingBecauseOfFirstSeen() {
+        var registry = DeviceRegistry()
+        registry.applyConnections([ConnectedDevice(udid: "U", connection: .usb)], now: t0)
+        let details = DeviceDetails(name: "P", encryption: .unknown)
+        XCTAssertNotNil(registry.applyRead(udid: "U", result: .success(details), now: t0))
+        XCTAssertNil(registry.applyRead(udid: "U", result: .success(details), now: t0.addingTimeInterval(120)))
+    }
+}

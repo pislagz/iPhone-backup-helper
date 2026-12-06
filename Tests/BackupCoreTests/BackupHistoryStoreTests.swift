@@ -50,3 +50,17 @@ final class BackupHistoryStoreTests: XCTestCase {
         XCTAssertEqual(BackupHistoryStore(fileURL: file).history(for: "A"), DeviceBackupHistory())
     }
 }
+
+@MainActor
+final class BackupHistoryClearSuccessTests: XCTestCase {
+    func testClearSuccessKeepsTheFailureGate() {
+        let store = BackupHistoryStore(fileURL: nil)
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        store.recordSuccess("A", at: t)
+        store.recordFailure("A", at: t.addingTimeInterval(10))
+        store.clearSuccess("A")
+        XCTAssertNil(store.history(for: "A").lastSuccess)
+        XCTAssertEqual(store.history(for: "A").lastFailedAttempt, t.addingTimeInterval(10))
+        store.clearSuccess("unknown") // no-op
+    }
+}

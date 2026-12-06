@@ -10,9 +10,10 @@ final class DeviceSettingsTests: XCTestCase {
         let settings = DeviceSettings(
             enabled: true, frequency: .weekly, everyHours: 6, weeklyDays: [1, 7],
             windowEnabled: true, windowStartMinute: 22 * 60, windowEndMinute: 90,
-            minBatteryPercent: 35, ignoreBatteryIfCharging: false, connectionPolicy: .usbOnly,
+            batteryLimitEnabled: false, minBatteryPercent: 30, ignoreBatteryIfCharging: false, connectionPolicy: .usbOnly,
             requireACPower: true, minFreeDiskGB: 50, minIntervalHours: 20,
-            passcodeWaitSeconds: 600, retryIntervalMinutes: 15)
+            passcodeWaitSeconds: 600, retryIntervalMinutes: 2,
+            automaticSince: Date(timeIntervalSince1970: 1_700_000_000))
         let data = try JSONEncoder().encode(settings)
         XCTAssertEqual(try JSONDecoder().decode(DeviceSettings.self, from: data), settings)
     }
@@ -45,7 +46,8 @@ final class DeviceSettingsTests: XCTestCase {
         XCTAssertEqual(settings.weeklyDays, [3])
         XCTAssertEqual(settings.windowStartMinute, 1439)
         XCTAssertEqual(settings.windowEndMinute, 0)
-        XCTAssertEqual(settings.minBatteryPercent, 100)
+        XCTAssertEqual(settings.minBatteryPercent, 30, "nearest allowed option")
+        XCTAssertTrue(settings.batteryLimitEnabled)
         XCTAssertEqual(settings.minFreeDiskGB, 0)
         XCTAssertEqual(settings.minIntervalHours, 0)
         XCTAssertEqual(settings.passcodeWaitSeconds, 30)
@@ -73,6 +75,10 @@ final class SettingsStoreTests: XCTestCase {
     }()
     private var file: URL { dir.appendingPathComponent("sub/settings.json") }
 
+    private func decode(_ json: String) throws -> DeviceSettings {
+        try JSONDecoder().decode(DeviceSettings.self, from: Data(json.utf8))
+    }
+
     func testUnknownDeviceGetsDefaults() {
         let store = SettingsStore(fileURL: file)
         XCTAssertEqual(store.settings(for: "X"), DeviceSettings())
@@ -81,12 +87,12 @@ final class SettingsStoreTests: XCTestCase {
     func testPersistsAcrossInstances() {
         let store = SettingsStore(fileURL: file)
         var settings = DeviceSettings(enabled: true)
-        settings.minBatteryPercent = 55
+        settings.minBatteryPercent = 15
         store.update("A", settings)
         store.general.notifyStarted = true
 
         let reloaded = SettingsStore(fileURL: file)
-        XCTAssertEqual(reloaded.settings(for: "A").minBatteryPercent, 55)
+        XCTAssertEqual(reloaded.settings(for: "A").minBatteryPercent, 15)
         XCTAssertTrue(reloaded.settings(for: "A").enabled)
         XCTAssertTrue(reloaded.general.notifyStarted)
         XCTAssertTrue(reloaded.notificationPreferences.value.notifyStarted)
@@ -106,7 +112,74 @@ final class SettingsStoreTests: XCTestCase {
         var settings = DeviceSettings()
         settings.minBatteryPercent = 999
         store.update("A", settings)
-        XCTAssertEqual(store.settings(for: "A").minBatteryPercent, 100)
+        XCTAssertEqual(store.settings(for: "A").minBatteryPercent, 30)
+    }
+
+    // MARK: Battery limit and retry migration
+
+    func testBatteryLimitDefaults() {
+        let s = DeviceSettings()
+        XCTAssertTrue(s.batteryLimitEnabled)
+        XCTAssertEqual(s.minBatteryPercent, 20)
+        XCTAssertEqual(s.retryIntervalMinutes, 3)
+        XCTAssertEqual(DeviceSettings.batteryLimitOptions, [10, 15, 20, 30])
+    }
+
+    func testOldZeroBatteryLimitMeansDisabled() throws {
+        let s = try decode(#"{"enabled": true, "minBatteryPercent": 0}"#)
+        XCTAssertFalse(s.batteryLimitEnabled)
+        XCTAssertEqual(s.minBatteryPercent, 20, "the picker keeps a valid value")
+    }
+
+    func testOldBatteryValuesSnapToTheNearestOption() throws {
+        for (old, expected) in [(1, 10), (12, 10), (13, 15), (17, 15), (18, 20), (20, 20), (25, 20), (26, 30), (50, 30), (100, 30)] {
+            let s = try decode(#"{"minBatteryPercent": \#(old)}"#)
+            XCTAssertTrue(s.batteryLimitEnabled, "\(old)")
+            XCTAssertEqual(s.minBatteryPercent, expected, "\(old)")
+        }
+    }
+
+    func testNewBatteryFieldsAreRead() throws {
+        let off = try decode(#"{"batteryLimitEnabled": false, "minBatteryPercent": 15}"#)
+        XCTAssertFalse(off.batteryLimitEnabled)
+        XCTAssertEqual(off.minBatteryPercent, 15)
+        let on = try decode(#"{"batteryLimitEnabled": true, "minBatteryPercent": 30}"#)
+        XCTAssertTrue(on.batteryLimitEnabled)
+        XCTAssertEqual(on.minBatteryPercent, 30)
+        XCTAssertTrue(try decode(#"{"batteryLimitEnabled": "yes"}"#).batteryLimitEnabled, "wrong type -> default")
+    }
+
+    func testOlderRetryIntervalsAreClampedToThreeMinutes() throws {
+        XCTAssertEqual(try decode(#"{"retryIntervalMinutes": 30}"#).retryIntervalMinutes, 3)
+        XCTAssertEqual(try decode(#"{"retryIntervalMinutes": 480}"#).retryIntervalMinutes, 3)
+        XCTAssertEqual(try decode(#"{"retryIntervalMinutes": 2}"#).retryIntervalMinutes, 2)
+        XCTAssertEqual(try decode("{}").retryIntervalMinutes, 3)
+    }
+
+    func testAutomaticSinceIsStampedWhenEnabled() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = SettingsStore(fileURL: file, clock: { now })
+        store.update("A", DeviceSettings(enabled: true))
+        XCTAssertEqual(store.settings(for: "A").automaticSince, now)
+        // Later edits keep the original stamp.
+        let later = SettingsStore(fileURL: file, clock: { now.addingTimeInterval(1000) })
+        var s = later.settings(for: "A")
+        s.everyHours = 5
+        later.update("A", s)
+        XCTAssertEqual(later.settings(for: "A").automaticSince, now)
+        // Off clears it, on again restamps.
+        s.enabled = false
+        later.update("A", s)
+        XCTAssertNil(later.settings(for: "A").automaticSince)
+        s.enabled = true
+        later.update("A", s)
+        XCTAssertEqual(later.settings(for: "A").automaticSince, now.addingTimeInterval(1000))
+    }
+
+    func testKeepAwakeSettingDefaultsToOn() throws {
+        XCTAssertTrue(GeneralSettings().keepAwakeDuringWindows)
+        let g = try JSONDecoder().decode(GeneralSettings.self, from: Data(#"{"keepAwakeDuringWindows": false}"#.utf8))
+        XCTAssertFalse(g.keepAwakeDuringWindows)
     }
 
     func testCorruptFileIsKeptAsideAndDefaultsUsed() throws {

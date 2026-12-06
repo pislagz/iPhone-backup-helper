@@ -15,7 +15,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 - [ ] Plug in the iPhone by USB: it appears within a few seconds with name, model, iOS version, battery % (and the bolt when charging), lock icon (encrypted or not), USB icon, "Last backup" time.
 - [ ] Unplug: the row stays, dimmed, "Not reachable (last seen …)".
-- [ ] Locked phone: row says "Unlock the iPhone …". Untrusted Mac (Reset Location & Privacy on the phone): "Tap Trust …", and after tapping Trust it recovers without restarting the app.
+- [ ] Locked phone: the row says the status can't be read but a backup can still start (see section 9). Untrusted Mac (Reset Location & Privacy on the phone): "Tap Trust …", and after tapping Trust it recovers without restarting the app.
 - [ ] Wi-Fi: with the cable unplugged and "Show this iPhone when on Wi-Fi" on, the phone shows the Wi-Fi icon (it may need to be charging or awake). With Wi-Fi sync off in Finder the row says so.
 - [ ] Without Full Disk Access the menu shows the banner and the button opens the right Privacy pane.
 
@@ -37,16 +37,16 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 ## 4. Passcode flow
 
-- [ ] Start a backup and leave the phone locked: a notification "Unlock your iPhone to back up" appears once, the row says "Unlock your iPhone and enter its passcode".
+- [ ] Start a backup (Back up now, or a scheduled one) with the phone **locked**: the backup starts anyway (the row does not say "Waiting: unlock"), the phone shows its passcode prompt on the lock screen, a notification "Unlock your iPhone to back up" appears once, the row says "Unlock your iPhone and enter its passcode".
 - [ ] Unlock and enter the passcode within the wait time: the backup continues.
 - [ ] Set the passcode wait to 1 minute (Settings → device) and ignore the prompt: after about a minute the backup stops with "was not unlocked in time", a failure notification appears once, and the phone returns to normal.
-- [ ] Scheduled run: the retry happens after the retry interval inside the window, not every minute.
+- [ ] Scheduled run: after a failed or abandoned attempt the retry happens 3 minutes later (the row counts "Waiting: retry in N min"), repeatedly, for as long as the device is still due (inside its window, until a backup succeeds); not every minute, and never outside the window.
 
 ## 5. Schedule rules (enable automatic backups in Settings for the device)
 
 - [ ] **Window rule**: set a window starting 2 minutes from now. Before it: the row says "Next: today HH:MM–HH:MM". At the start the backup begins (and asks for the passcode). Outside the window nothing starts.
 - [ ] **Window across midnight** (e.g. 23:00–02:00): "Next:" text is right before and after midnight, and one backup only runs per night.
-- [ ] **Battery rule**: set the minimum battery above the phone's level with "ignore if charging" off: the row says "Waiting: battery 14% < 20%" style text and nothing starts. Charge the phone above the limit: the backup starts without touching the app. With "ignore if charging" on and the phone charging: it starts.
+- [ ] **Battery rule**: Settings › device › Conditions shows a checkbox "Don't start a backup when the iPhone's battery is below" with a 10% / 15% / 20% / 30% picker (on, 20% by default). Pick a limit above the phone's level with "Ignore the battery level while charging" off: the row says "Waiting: battery 14% < 20%" style text and nothing starts. Charge the phone above the limit: the backup starts without touching the app. With "ignore while charging" on and the phone charging: it starts. Untick the checkbox: the picker and the "ignore while charging" toggle are greyed out and a low battery no longer blocks. An old settings file with a 0–100 value shows the nearest option (0 = checkbox off).
 - [ ] **Connection rule**: "USB only" with the phone on Wi-Fi only: "Waiting: connect by USB".
 - [ ] **AC power rule** (laptop): unplug the charger: "Waiting: Mac is on battery power".
 - [ ] **Min free disk** set above the real free space: "Waiting: free disk space …".
@@ -94,6 +94,19 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] **Backup size**: the row shows ` · 48.2 GB` after the time, similar to Finder's Manage Backups (allocated size). It appears a few seconds after launch (also for not-reachable devices), is updated after a successful backup, and is there at once on the next launch (cached in `devices.json`). The UI never freezes while it is computed.
 - [ ] Without Full Disk Access (and no cached size): no size is shown, just the time; no error.
 - [ ] **⌘W** closes the Settings window and the device window (Windows mode); the app keeps running. File › Close is enabled while a window is key. **⌘M** (Window › Minimize) minimises the window.
+
+## 9. Locked iPhone, retries, overdue, awake, deleted backups, Settings
+
+- [ ] **Locked iPhone does not block.** Lock the phone, enable automatic backups with a window that is open now (or press Back up now): the backup starts, the phone shows the passcode prompt on its lock screen, entering the passcode lets it continue. Compare with iMazing.
+- [ ] **Locked and refused.** Restart the iPhone and don't unlock it even once (the "not unlocked since restart" case), then start a backup: it fails; the log (Show Log) has a line `[lockdown] … failed with lockdownd error -17 …`; the row shows a failure mentioning the locked iPhone; the next automatic attempt comes 3 minutes later.
+- [ ] **Retry interval.** Settings › device › Passcode and retries: the stepper goes 1…3 min, default 3. A settings.json that had `"retryIntervalMinutes": 30` shows 3 after launch.
+- [ ] **Reachability.** With the phone unplugged (or Wi-Fi only while "USB only" is set) and a due window: no attempts, the row says "Waiting: iPhone not connected" / "Waiting: connect by USB (Wi-Fi backups are off)". Plug in: the backup starts at once.
+- [ ] **Overdue line.** Device with automatic backups on, daily window: stop backing up for 2+ windows (unplug it, or set a time window in the past). An orange line "! No backup since 30 Nov, you are 2 scheduled backups behind" shows under the device name in the popover and in the device window ("1 scheduled backup behind" when it is one). A manual "Back up now" (or a Finder backup) makes it disappear. Automatic backups off: no line. A phone never backed up: "! No backup yet, you are N scheduled backups behind" (counted from when automatic backups were switched on, or when the app first saw the device, whichever is later).
+- [ ] **Keep awake.** On AC power, with a window open and no backup yet: `pmset -g assertions` lists "iPhone backup window is open" (PreventUserIdleSystemSleep); the log has "keeping the Mac awake … (assertion taken)". It is gone (and logged as released) when the window ends, when a backup succeeds, when you unplug the charger, or when Settings › General › "Keep the Mac awake during backup windows (when on power)" is switched off. Leave the screen locked and the Mac idle during a window: it doesn't sleep by itself. Closing the lid still sleeps the Mac (the setting's help text says so).
+- [ ] **Deleted backup.** Delete a device's backup in Finder › Manage Backups…. Within 10 minutes (or at once when you open the popover, the device window or Settings) its row says "Last backup: never" with no size, and stays that way after restarting the app. Run a new backup: date and size appear again. A backup folder that changes (a Finder backup) refreshes the date and size within 10 minutes / on opening.
+- [ ] **Full Disk Access in Settings.** Without Full Disk Access, Settings › General shows the same orange warning as the popover, with "Open Privacy Settings" (opens System Settings › Privacy & Security › Full Disk Access). After granting it (and restarting the app, as the warning says) it is gone.
+- [ ] **Advanced.** At the bottom of Settings › General a collapsed "Advanced" disclosure. Open it: uninstall steps, the settings and log paths, the sentence that backups are Finder's and are not deleted, and two buttons that open the settings folder and the backups folder in Finder.
+- [ ] **Per device.** With two phones: each has its own Settings entry (schedule, window, conditions); each row has its own "Back up now" that works with automatic backups off and outside the window (it is disabled only while the phone is not connected, not trusted, or a backup runs/queues).
 
 ## 8. Offline
 

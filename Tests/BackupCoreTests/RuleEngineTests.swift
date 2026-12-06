@@ -37,7 +37,7 @@ final class RuleEngineTests: XCTestCase {
             enabled: true, frequency: .daily, windowEnabled: true,
             windowStartMinute: 20 * 60, windowEndMinute: 23 * 60,
             minBatteryPercent: 20, ignoreBatteryIfCharging: true, connectionPolicy: .usbOrWiFi,
-            requireACPower: false, minFreeDiskGB: 0, minIntervalHours: 0, retryIntervalMinutes: 30)
+            requireACPower: false, minFreeDiskGB: 0, minIntervalHours: 0, retryIntervalMinutes: 3)
         change(&s)
         return s
     }
@@ -213,7 +213,10 @@ final class RuleEngineTests: XCTestCase {
             .wait("Waiting: battery 14% < 20%"))
         XCTAssertEqual(decide(now, device: device(battery: 20)), .run)
         XCTAssertEqual(decide(now, device: device(battery: nil)), .wait("Waiting: battery level not known yet"))
-        XCTAssertEqual(decide(now, device: device(battery: nil), settings: settings { $0.minBatteryPercent = 0 }), .run)
+        XCTAssertEqual(decide(now, device: device(battery: nil), settings: settings { $0.batteryLimitEnabled = false }), .run)
+        XCTAssertEqual(decide(now, device: device(battery: 5), settings: settings { $0.batteryLimitEnabled = false }), .run)
+        XCTAssertEqual(decide(now, device: device(battery: 14), settings: settings { $0.minBatteryPercent = 10 }), .run)
+        XCTAssertEqual(decide(now, device: device(battery: 25), settings: settings { $0.minBatteryPercent = 30 }), .wait("Waiting: battery 25% < 30%"))
     }
 
     func testConnectionRules() {
@@ -231,7 +234,11 @@ final class RuleEngineTests: XCTestCase {
     func testDeviceIssues() {
         let now = local("2026-03-27 21:00")
         XCTAssertEqual(decide(now, device: device(issue: .needsTrust)), .wait("Waiting: tap Trust on the iPhone"))
-        XCTAssertEqual(decide(now, device: device(issue: .locked)), .wait("Waiting: unlock the iPhone"))
+        // A locked iPhone is not a wait condition: the backup starts and the phone shows its passcode prompt.
+        XCTAssertEqual(decide(now, device: device(issue: .locked)), .run)
+        XCTAssertEqual(decide(now, device: device(battery: nil, issue: .locked)), .run, "battery can't be read while locked")
+        XCTAssertEqual(decide(now, device: device(battery: 5, issue: .locked)), .wait("Waiting: battery 5% < 20%"), "a known low battery still blocks")
+        XCTAssertEqual(decide(now, device: device(connections: [], issue: .locked)), .wait("Waiting: iPhone not connected"))
         XCTAssertEqual(decide(now, device: device(issue: .unreachable("x"))), .wait("Waiting: iPhone not responding"))
     }
 
@@ -254,11 +261,28 @@ final class RuleEngineTests: XCTestCase {
 
     func testRetryInterval() {
         let now = local("2026-03-27 21:30")
-        XCTAssertEqual(decide(now, failed: local("2026-03-27 21:10")), .wait("Waiting: retry in 10 min"))
+        XCTAssertEqual(decide(now, failed: local("2026-03-27 21:28")), .wait("Waiting: retry in 1 min"))
+        XCTAssertEqual(decide(now, failed: local("2026-03-27 21:27")), .run)
         XCTAssertEqual(decide(now, failed: local("2026-03-27 21:00")), .run)
-        XCTAssertEqual(decide(now, failed: local("2026-03-27 21:29")), .wait("Waiting: retry in 29 min"))
+        XCTAssertEqual(decide(now, failed: local("2026-03-27 21:29")), .wait("Waiting: retry in 2 min"))
         // A failure older than the last successful backup is irrelevant.
         XCTAssertEqual(decide(now, last: local("2026-03-26 21:00"), failed: local("2026-03-25 21:25")), .run)
+    }
+
+    func testRetryAfterAFailedLockedStartUsesTheNormalInterval() {
+        let now = local("2026-03-27 21:30")
+        let locked = device(issue: .locked)
+        XCTAssertEqual(decide(now, device: locked, failed: local("2026-03-27 21:29")), .wait("Waiting: retry in 2 min"))
+        XCTAssertEqual(decide(now, device: locked, failed: local("2026-03-27 21:26")), .run)
+    }
+
+    func testIsDue() {
+        let s = settings()
+        XCTAssertFalse(RuleEngine.isDue(now: local("2026-03-27 19:00"), calendar: calendar, settings: s, lastBackup: nil))
+        XCTAssertTrue(RuleEngine.isDue(now: local("2026-03-27 21:00"), calendar: calendar, settings: s, lastBackup: nil))
+        XCTAssertFalse(RuleEngine.isDue(now: local("2026-03-27 21:00"), calendar: calendar, settings: s, lastBackup: local("2026-03-27 20:30")), "already backed up")
+        XCTAssertFalse(RuleEngine.isDue(now: local("2026-03-27 23:30"), calendar: calendar, settings: s, lastBackup: nil), "window over")
+        XCTAssertFalse(RuleEngine.isDue(now: local("2026-03-27 21:00"), calendar: calendar, settings: settings { $0.enabled = false }, lastBackup: nil))
     }
 
     func testRetryOnlyAfterFailureNotAfterSuccess() {

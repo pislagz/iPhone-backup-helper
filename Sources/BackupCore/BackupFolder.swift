@@ -25,6 +25,42 @@ public struct BackupFolder: Sendable {
         return BackupMetadata.lastBackupDate(infoPlist: info, statusPlist: status)
     }
 
+    /// What a device's backup folder looks like right now (cheap: a few stats and one small plist read).
+    public enum Probe: Equatable, Sendable {
+        /// The folder does not exist (never backed up, or deleted in Finder › Manage Backups).
+        case missing
+        /// Cannot tell (no Full Disk Access, I/O error): keep whatever is cached.
+        case unreadable
+        /// `stamp` changes whenever the folder's top level changes (a backup wrote Status.plist ...);
+        /// `lastBackup` comes from Status.plist/Info.plist.
+        case present(stamp: Stamp, lastBackup: Date?)
+    }
+
+    /// Modification times of the folder and of the plists a backup rewrites.
+    public struct Stamp: Equatable, Sendable {
+        var folder: Date?
+        var status: Date?
+        var info: Date?
+    }
+
+    public func probe(udid: String) -> Probe {
+        let dir = directory(for: udid)
+        let fm = FileManager.default
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try fm.attributesOfItem(atPath: dir.path)
+        } catch {
+            return FullDiskAccess.classify(error as NSError) == .missing ? .missing : .unreadable
+        }
+        guard attributes[.type] as? FileAttributeType == .typeDirectory else { return .missing }
+        func modified(_ name: String) -> Date? {
+            (try? fm.attributesOfItem(atPath: dir.appendingPathComponent(name).path))?[.modificationDate] as? Date
+        }
+        let stamp = Stamp(
+            folder: attributes[.modificationDate] as? Date, status: modified("Status.plist"), info: modified("Info.plist"))
+        return .present(stamp: stamp, lastBackup: lastBackupDate(udid: udid))
+    }
+
     /// Space the backup of `udid` occupies on disk (allocated size, so it matches Finder), or nil when the
     /// folder is missing or unreadable (e.g. no Full Disk Access). Symlinks are counted as themselves and
     /// never followed. Blocking: call from a background queue.

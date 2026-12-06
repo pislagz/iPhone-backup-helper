@@ -113,7 +113,7 @@ final class NativeBackupSession: BackupDeviceSession, @unchecked Sendable {
 
         var lockdown: lockdownd_client_t? = nil
         let handshake = lockdownd_client_new_with_handshake(newDevice, &lockdown, Self.label)
-        guard handshake.rawValue == 0, let lockdown else { throw Self.lockdownFailure(handshake.rawValue) }
+        guard handshake.rawValue == 0, let lockdown else { throw Self.lockdownFailure(handshake.rawValue, stage: "handshake") }
         defer { lockdownd_client_free(lockdown) }
 
         let global = NativeDeviceBackend.dictionary(client: lockdown, domain: nil) ?? [:]
@@ -178,17 +178,21 @@ final class NativeBackupSession: BackupDeviceSession, @unchecked Sendable {
             ? lockdownd_start_service_with_escrow_bag(lockdown, identifier, &descriptor)
             : lockdownd_start_service(lockdown, identifier, &descriptor)
         defer { if let descriptor { lockdownd_service_descriptor_free(descriptor) } }
-        guard result.rawValue == 0 else { throw Self.lockdownFailure(result.rawValue) }
+        guard result.rawValue == 0 else { throw Self.lockdownFailure(result.rawValue, stage: "start \(identifier)") }
         guard let service = descriptor, service.pointee.port != 0 else {
             throw BackupError.failed("The iPhone did not start \(identifier).")
         }
         try body(service)
     }
 
-    static func lockdownFailure(_ code: Int32) -> BackupError {
-        switch NativeDeviceBackend.issue(forLockdownError: code) {
+    /// Maps a lockdown error at the start of a backup. The exact code is logged under the `lockdown`
+    /// category (grep the log for `[lockdown]`), so a locked-device failure is easy to find.
+    static func lockdownFailure(_ code: Int32, stage: String) -> BackupError {
+        let issue = NativeDeviceBackend.issue(forLockdownError: code)
+        AppLog.shared.log(.error, "lockdown", "\(stage) failed with lockdownd error \(code) (\(issue))")
+        switch issue {
         case .locked:
-            return .failed("The iPhone is locked. Unlock it and try again.")
+            return .failed("The iPhone refused to start the backup because it is locked (lockdown error \(code), PasswordProtected). Unlock it once; the app will retry.")
         case .needsTrust:
             return .failed("This Mac is not trusted by the iPhone. Tap “Trust” on the iPhone.")
         case .unreachable(let reason):

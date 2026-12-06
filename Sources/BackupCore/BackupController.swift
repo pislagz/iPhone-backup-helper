@@ -159,7 +159,7 @@ public final class BackupController: ObservableObject {
         if let issue = device.issue {
             switch issue {
             case .needsTrust: return "Waiting: trust this Mac on the iPhone"
-            case .locked: return "Waiting: unlock the iPhone"
+            case .locked: break // not a blocker: the iPhone asks for its passcode on screen
             case .unreachable: return "Waiting: iPhone not responding"
             }
         }
@@ -261,6 +261,14 @@ public final class BackupController: ObservableObject {
 
     /// When the last attempt that should delay the next automatic try ended (survives app restarts).
     public func lastFailedAttempt(for udid: String) -> Date? { history.history(for: udid).lastFailedAttempt }
+
+    /// The device's backup folder no longer exists: our recorded success is obsolete. Ignored while a
+    /// backup of the device runs (it creates the folder).
+    public func backupFolderMissing(udid: String) {
+        guard jobs[udid] == nil else { return }
+        history.clearSuccess(udid)
+        if case .success? = results[udid]?.kind { results[udid] = nil }
+    }
 
     public func forgetHistory(udid: String) {
         history.forget(udid)
@@ -421,7 +429,7 @@ public final class BackupController: ObservableObject {
     }
 
     private func canStartAfterQueue(_ device: DeviceState) -> Bool {
-        device.isReachable && device.issue == nil && device.preferredConnection != nil && jobs[device.udid] == nil
+        device.isReachable && (device.issue == nil || device.issue == .locked) && device.preferredConnection != nil && jobs[device.udid] == nil
     }
 }
 

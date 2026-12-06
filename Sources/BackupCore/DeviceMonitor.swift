@@ -25,13 +25,19 @@ public final class DeviceMonitor: ObservableObject {
     private var nextFolderCheck = Date.distantPast
     private var sizesStale = true
     private var sizeTask: Task<Void, Never>?
+    /// Last seen top-level modification stamp of each device's backup folder.
+    private var folderStamps: [String: BackupFolder.Stamp] = [:]
+    private var pendingSizes: Set<String> = []
+
+    /// Called (main actor) whenever a device's backup folder is found missing.
+    public var onBackupFolderMissing: ((String) -> Void)?
 
     public init(
         backend: DeviceBackend = NativeDeviceBackend(),
         store: KnownDeviceStore? = KnownDeviceStore(),
         backupFolder: BackupFolder = BackupFolder(),
         pollInterval: TimeInterval = 2,
-        folderInterval: TimeInterval = 30,
+        folderInterval: TimeInterval = 600,
         clock: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.backend = backend
@@ -78,10 +84,18 @@ public final class DeviceMonitor: ObservableObject {
         await tick()
     }
 
-    /// Re-read backup dates and Full Disk Access status on the next tick.
+    /// Re-read backup dates and Full Disk Access status on the next tick, and recompute every size
+    /// (after a backup finished).
     public func refreshBackupFolderSoon() {
         nextFolderCheck = .distantPast
         sizesStale = true
+    }
+
+    /// Cheap re-check of every backup folder (exists? changed?) and of Full Disk Access on the next tick.
+    /// Called when the popover, the device window or Settings opens; sizes are recomputed only for folders
+    /// whose modification stamp changed.
+    public func recheckBackupFolders() {
+        nextFolderCheck = .distantPast
     }
 
     // MARK: - One polling step
@@ -127,25 +141,49 @@ public final class DeviceMonitor: ObservableObject {
     private func refreshBackupFolder() async {
         let udids = registry.allUDIDs
         let folder = backupFolder
-        let (access, dates) = await withCheckedContinuation { (continuation: CheckedContinuation<(FullDiskAccess.Status, [String: Date]), Never>) in
+        let (access, probes) = await withCheckedContinuation { (continuation: CheckedContinuation<(FullDiskAccess.Status, [String: BackupFolder.Probe]), Never>) in
             DispatchQueue.global(qos: .utility).async {
-                var dates: [String: Date] = [:]
-                for udid in udids {
-                    if let date = folder.lastBackupDate(udid: udid) { dates[udid] = date }
-                }
-                continuation.resume(returning: (folder.accessStatus(), dates))
+                var probes: [String: BackupFolder.Probe] = [:]
+                for udid in udids { probes[udid] = folder.probe(udid: udid) }
+                continuation.resume(returning: (folder.accessStatus(), probes))
             }
         }
         diskAccess = access
         var changed = false
-        for udid in udids where registry.applyLastBackup(udid: udid, date: dates[udid]) { changed = true }
-        if changed { save() }
-        if sizesStale, sizeTask == nil { startSizeRefresh(udids: udids) }
+        for udid in udids {
+            switch probes[udid] ?? .unreadable {
+            case .unreadable:
+                break // can't tell (no Full Disk Access ...): keep what we show
+            case .missing:
+                // The folder is the source of truth: deleted in Finder › Manage Backups -> "never".
+                folderStamps[udid] = nil
+                pendingSizes.remove(udid)
+                if registry.clearBackup(udid: udid) {
+                    Self.log.info("backup folder of \(udid.prefix(8), privacy: .public) is gone: cleared last backup and size")
+                    changed = true
+                }
+                onBackupFolderMissing?(udid)
+            case .present(let stamp, let lastBackup):
+                if registry.applyLastBackup(udid: udid, date: lastBackup) { changed = true }
+                // The (expensive) size is only recomputed when the folder's top level changed.
+                if folderStamps[udid] != stamp {
+                    folderStamps[udid] = stamp
+                    pendingSizes.insert(udid)
+                }
+            }
+        }
+        if sizesStale {
+            sizesStale = false
+            pendingSizes.formUnion(probes.filter { $0.value != .missing && $0.value != .unreadable }.keys)
+        }
+        if changed { save(); publish() }
+        if !pendingSizes.isEmpty, sizeTask == nil { startSizeRefresh() }
     }
 
     /// Folder sizes can take a while on big backups: compute them off the main actor, outside the poll loop.
-    private func startSizeRefresh(udids: [String]) {
-        sizesStale = false
+    private func startSizeRefresh() {
+        let udids = pendingSizes.sorted()
+        pendingSizes = []
         let folder = backupFolder
         sizeTask = Task { [weak self] in
             let sizes = await withCheckedContinuation { (continuation: CheckedContinuation<[String: Int64], Never>) in
@@ -160,7 +198,7 @@ public final class DeviceMonitor: ObservableObject {
             for (udid, size) in sizes where self.registry.applyBackupSize(udid: udid, size: size) { changed = true }
             self.sizeTask = nil
             if changed { self.save(); self.publish() }
-            if self.sizesStale { self.nextFolderCheck = .distantPast } // a backup finished meanwhile
+            if !self.pendingSizes.isEmpty { self.nextFolderCheck = .distantPast } // something changed meanwhile
         }
     }
 

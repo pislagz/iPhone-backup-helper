@@ -10,6 +10,8 @@ struct DeviceRowView: View {
     let canStart: Bool
     /// "Next: today 20:00–23:00" / "Waiting: battery 14% < 20%"; nil when automatic backups are off.
     var scheduleText: String?
+    /// Set when automatic backups are on and scheduled windows were missed.
+    var overdue: OverdueStatus?
     let onBackUp: () -> Void
     let onCancel: () -> Void
 
@@ -31,10 +33,18 @@ struct DeviceRowView: View {
 
             // Re-evaluated every 30 s so "2 h ago" stays current.
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(statusLine(now: context.date))
-                    .font(.caption)
-                    .foregroundStyle(statusIsProblem ? Color.orange : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let overdue {
+                        Text(overdue.text(now: context.date))
+                            .font(.caption)
+                            .foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(statusLine(now: context.date))
+                        .font(.caption)
+                        .foregroundStyle(statusIsProblem ? Color.orange : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             if job == nil, queuePosition == nil, let scheduleText {
@@ -150,7 +160,7 @@ struct DeviceRowView: View {
         if let issue = device.issue {
             switch issue {
             case .needsTrust: return "Tap “Trust” on the iPhone (and enter its passcode) to allow this Mac."
-            case .locked: return "Unlock the iPhone to read its status."
+            case .locked: return "The iPhone is locked, so its status can't be read. A backup can still start; the iPhone asks for its passcode on screen."
             case .unreachable(let reason):
                 let hint = device.connections == [.wifi] ? "Not responding over Wi-Fi (asleep?)" : "Not responding"
                 return "\(hint) · \(reason)"

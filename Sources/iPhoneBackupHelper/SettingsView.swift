@@ -1,3 +1,4 @@
+import AppKit
 import BackupCore
 import ServiceManagement
 import SwiftUI
@@ -38,7 +39,7 @@ struct SettingsView: View {
         } detail: {
             switch selection ?? .general {
             case .general:
-                GeneralSettingsView(store: store)
+                GeneralSettingsView(store: store, monitor: monitor)
             case .device(let udid):
                 if let device = monitor.devices.first(where: { $0.udid == udid }) {
                     DeviceSettingsView(
@@ -66,12 +67,17 @@ struct SettingsView: View {
 
 private struct GeneralSettingsView: View {
     @ObservedObject var store: SettingsStore
+    @ObservedObject var monitor: DeviceMonitor
+    @State private var showAdvanced = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @ObservedObject private var iconStatus = MenuBarIconStatus.shared
 
     var body: some View {
         Form {
+            if monitor.diskAccess == .denied {
+                Section { FullDiskAccessBanner() }
+            }
             Section("Startup") {
                 Toggle("Launch at login", isOn: Binding(
                     get: { launchAtLogin },
@@ -110,6 +116,11 @@ private struct GeneralSettingsView: View {
                     : "Off: the Dock icon only appears while the Settings window is open.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Backup windows") {
+                Toggle("Keep the Mac awake during backup windows (when on power)", isOn: $store.general.keepAwakeDuringWindows)
+                Text("While a device with automatic backups is inside its time window and not yet backed up, and the Mac is on AC power, the Mac won't go to sleep by itself, so the backup can run with the screen off or locked (you stay logged in). Closing the lid of a MacBook still puts it to sleep unless an external display is connected; that can't be prevented. On battery power the Mac sleeps as usual.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Notifications") {
                 Toggle("Backup started", isOn: $store.general.notifyStarted)
                 Toggle("iPhone needs to be unlocked (passcode)", isOn: $store.general.notifyNeedsPasscode)
@@ -118,9 +129,15 @@ private struct GeneralSettingsView: View {
                 Text("Only one passcode reminder is sent per backup attempt.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section {
+                DisclosureGroup("Advanced", isExpanded: $showAdvanced) { AdvancedInfoView() }
+            }
         }
         .formStyle(.grouped)
-        .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
+        .onAppear {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+            monitor.recheckBackupFolders()
+        }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
@@ -150,7 +167,7 @@ private struct DeviceSettingsView: View {
         Form {
             Section {
                 Toggle("Back up automatically", isOn: $settings.enabled)
-                Text("The iPhone asks for its passcode at the start of every backup, so it must be unlocked when the backup starts.")
+                Text("The iPhone will ask for its passcode on its screen when the backup starts. A locked iPhone doesn't stop a backup from starting.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
                 Text(device.name)
@@ -195,11 +212,17 @@ private struct DeviceSettingsView: View {
                     Text("USB only").tag(DeviceSettings.ConnectionPolicy.usbOnly)
                     Text("USB or Wi-Fi").tag(DeviceSettings.ConnectionPolicy.usbOrWiFi)
                 }
-                Stepper(
-                    settings.minBatteryPercent == 0 ? "Minimum battery: none" : "Minimum battery: \(settings.minBatteryPercent)%",
-                    value: $settings.minBatteryPercent, in: 0...100, step: 5)
+                HStack {
+                    Toggle("Don't start a backup when the iPhone's battery is below", isOn: $settings.batteryLimitEnabled)
+                    Picker("Battery limit", selection: $settings.minBatteryPercent) {
+                        ForEach(DeviceSettings.batteryLimitOptions, id: \.self) { Text("\($0)%").tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!settings.batteryLimitEnabled)
+                }
                 Toggle("Ignore the battery level while charging", isOn: $settings.ignoreBatteryIfCharging)
-                    .disabled(settings.minBatteryPercent == 0)
+                    .disabled(!settings.batteryLimitEnabled)
                 Toggle("Only when this Mac is on AC power", isOn: $settings.requireACPower)
                 Stepper(
                     settings.minFreeDiskGB == 0 ? "Minimum free disk space: none" : "Minimum free disk space: \(settings.minFreeDiskGB) GB",
@@ -212,8 +235,8 @@ private struct DeviceSettingsView: View {
                     value: passcodeMinutes, in: 1...60)
                 Stepper(
                     "Retry after a failed attempt: \(settings.retryIntervalMinutes) min",
-                    value: $settings.retryIntervalMinutes, in: 5...480, step: 5)
-                Text("Retries only happen while the time window is open.").font(.caption).foregroundStyle(.secondary)
+                    value: $settings.retryIntervalMinutes, in: 1...DeviceSettings.maxRetryIntervalMinutes)
+                Text("Retries continue while the backup is still due: inside the time window, until one succeeds.").font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
@@ -259,5 +282,46 @@ private struct DeviceSettingsView: View {
                 let c = Calendar.current.dateComponents([.hour, .minute], from: date)
                 minute.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0)
             })
+    }
+}
+
+// MARK: - Advanced
+
+private struct AdvancedInfoView: View {
+    private var settingsFolder: URL { SettingsStore.defaultFileURL.deletingLastPathComponent() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Uninstall").font(.headline)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("1. Quit the app: right-click the menu-bar icon › Quit iPhone Backup Helper (⌘Q in Windows mode).")
+                Text("2. Remove it from Login Items: System Settings › General › Login Items (or turn off “Launch at login” above before quitting).")
+                Text("3. Delete “iPhone Backup Helper.app” from /Applications.")
+                Text("4. Optional, delete its settings and logs:")
+                Text("• ~/Library/Application Support/iPhoneBackupHelper/ (settings.json, devices.json, state.json)")
+                    .padding(.leading, 12).textSelection(.enabled)
+                Text("• ~/Library/Logs/iPhoneBackupHelper/")
+                    .padding(.leading, 12).textSelection(.enabled)
+                Text("5. Remove it from System Settings › Privacy & Security › Full Disk Access (select it, press −).")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text("Your backups are Finder's and stay in ~/Library/Application Support/MobileSync/Backup. Uninstalling this app does not delete them — manage them in Finder › Manage Backups.")
+                .fontWeight(.semibold)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Show settings folder in Finder") {
+                    try? FileManager.default.createDirectory(at: settingsFolder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(settingsFolder)
+                }
+                Button("Show backups folder in Finder") {
+                    let root = BackupFolder.defaultRoot
+                    // Missing folder (no backup yet): open the nearest parent instead of failing silently.
+                    NSWorkspace.shared.open(FileManager.default.fileExists(atPath: root.path)
+                        ? root : root.deletingLastPathComponent())
+                }
+            }
+        }
+        .font(.callout)
+        .padding(.top, 4)
     }
 }

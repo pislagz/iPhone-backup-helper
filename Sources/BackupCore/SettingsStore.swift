@@ -44,6 +44,7 @@ public final class SettingsStore: ObservableObject {
 
     public let notificationPreferences: NotificationPreferences
     public let fileURL: URL?
+    private let clock: () -> Date
 
     nonisolated public static var defaultFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -51,12 +52,20 @@ public final class SettingsStore: ObservableObject {
     }
 
     /// `fileURL == nil` keeps everything in memory (tests, previews).
-    public init(fileURL: URL? = SettingsStore.defaultFileURL) {
+    public init(fileURL: URL? = SettingsStore.defaultFileURL, clock: @escaping () -> Date = { Date() }) {
         self.fileURL = fileURL
-        let file = fileURL.map(SettingsStore.load) ?? SettingsFile()
+        self.clock = clock
+        var file = fileURL.map(SettingsStore.load) ?? SettingsFile()
+        // Devices already on automatic backups before `automaticSince` existed: anchor them now.
+        var stamped = false
+        for (udid, settings) in file.devices where settings.enabled && settings.automaticSince == nil {
+            file.devices[udid]?.automaticSince = clock()
+            stamped = true
+        }
         devices = file.devices
         general = file.general
         notificationPreferences = NotificationPreferences(file.general)
+        if stamped { save() }
     }
 
     /// Settings of a device; defaults (automatic backups off) for devices never configured.
@@ -67,6 +76,14 @@ public final class SettingsStore: ObservableObject {
     public func update(_ udid: String, _ settings: DeviceSettings) {
         var settings = settings
         settings.normalize()
+        // Remember when automatic backups were switched on (anchor of the overdue count).
+        if !settings.enabled {
+            settings.automaticSince = nil
+        } else if let old = devices[udid], old.enabled {
+            settings.automaticSince = old.automaticSince ?? clock()
+        } else {
+            settings.automaticSince = clock()
+        }
         guard devices[udid] != settings else { return }
         devices[udid] = settings
         save()

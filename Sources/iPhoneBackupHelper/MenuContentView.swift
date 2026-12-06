@@ -40,6 +40,7 @@ struct MenuContentView: View {
                         queuePosition: backups.queuePosition(device.udid),
                         canStart: backups.canStart(device),
                         scheduleText: scheduler.statusText(for: device.udid),
+                        overdue: scheduler.overdue[device.udid],
                         onBackUp: { backups.start(device) },
                         onCancel: { backups.cancel(udid: device.udid) })
                     if device.id != monitor.devices.last?.id { Divider() }
@@ -58,6 +59,7 @@ struct MenuContentView: View {
         }
         .padding(12)
         .modifier(SizeModifier(style: style))
+        .onAppear { monitor.recheckBackupFolders() }
     }
 }
 
@@ -73,36 +75,6 @@ private struct SizeModifier: ViewModifier {
                 content.frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(minWidth: 340, minHeight: 300)
-        }
-    }
-}
-
-private struct Banner: View {
-    let symbol: String
-    let text: String
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.callout)
-            .foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-private struct FullDiskAccessBanner: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Banner(
-                symbol: "lock.shield.fill",
-                text: "Full Disk Access is needed to read and write backups in the MobileSync folder.")
-            Button("Open Privacy Settings") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            Text("After enabling it, quit and reopen this app.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 }

@@ -95,7 +95,7 @@ final class BackupSchedulerTests: XCTestCase {
     private func enabledSettings(_ change: (inout DeviceSettings) -> Void = { _ in }) -> DeviceSettings {
         var s = DeviceSettings(
             enabled: true, windowEnabled: true, windowStartMinute: 20 * 60, windowEndMinute: 23 * 60,
-            minFreeDiskGB: 0, minIntervalHours: 0, passcodeWaitSeconds: 123, retryIntervalMinutes: 30)
+            minFreeDiskGB: 0, minIntervalHours: 0, passcodeWaitSeconds: 123, retryIntervalMinutes: 3)
         change(&s)
         return s
     }
@@ -230,12 +230,12 @@ final class BackupSchedulerTests: XCTestCase {
         await waitUntil { self.controller.jobs.isEmpty }
         XCTAssertEqual(engine.targets.count, 1)
 
-        clock.advance(10 * 60)
+        clock.advance(60)
         scheduler.evaluate()
         XCTAssertEqual(engine.targets.count, 1, "too early")
-        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: retry in 20 min")
+        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: retry in 2 min")
 
-        clock.advance(21 * 60) // 21:31 - still inside the window
+        clock.advance(3 * 60) // 21:04 - still inside the window
         engine.behavior = .succeed
         scheduler.evaluate()
         await waitUntil { self.controller.jobs.isEmpty }
@@ -247,7 +247,7 @@ final class BackupSchedulerTests: XCTestCase {
         build(at: "2026-03-27 22:40")
         engine.behavior = .fail
         devices = [device("A")]
-        settings["A"] = enabledSettings { $0.retryIntervalMinutes = 30 }
+        settings["A"] = enabledSettings { $0.retryIntervalMinutes = 3 }
         scheduler.evaluate()
         await waitUntil { self.controller.jobs.isEmpty }
         clock.advance(40 * 60) // 23:20, window over
@@ -377,8 +377,8 @@ final class BackupSchedulerTests: XCTestCase {
         await waitUntil { self.controller.jobs.isEmpty }
         XCTAssertEqual(controller.results["A"]?.kind, .deviceBusy)
         scheduler.evaluate()
-        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: retry in 30 min")
-        clock.advance(31 * 60) // 21:31, still in the window
+        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: retry in 3 min")
+        clock.advance(4 * 60) // 21:04, still in the window
         busy.busy = false
         scheduler.evaluate()
         await waitUntil { self.controller.jobs.isEmpty }
@@ -415,10 +415,10 @@ final class BackupSchedulerTests: XCTestCase {
         scheduler.evaluate()
         await waitUntil { self.controller.jobs.isEmpty }
 
-        build(at: "2026-03-27 21:10", historyFile: file) // restart 10 min later
+        build(at: "2026-03-27 21:01", historyFile: file) // restart a minute later
         scheduler.evaluate()
         XCTAssertTrue(engine.targets.isEmpty)
-        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: retry in 20 min")
+        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: retry in 2 min")
     }
 
     func testCancellingAQueuedAutomaticBackupIsNotUndoneByTheScheduler() async {
@@ -435,9 +435,9 @@ final class BackupSchedulerTests: XCTestCase {
         XCTAssertEqual(controller.results["B"]?.kind, .cancelled)
         scheduler.evaluate()
         XCTAssertFalse(controller.isQueued("B"), "not queued again right away")
-        XCTAssertEqual(scheduler.statusText(for: "B"), "Waiting: retry in 30 min")
+        XCTAssertEqual(scheduler.statusText(for: "B"), "Waiting: retry in 3 min")
 
-        clock.advance(31 * 60) // retry interval over, still inside the window
+        clock.advance(4 * 60) // retry interval over, still inside the window
         scheduler.evaluate()
         XCTAssertTrue(controller.isQueued("B"), "automatic backups resume after the retry interval")
         await engine.gate.release()

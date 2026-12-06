@@ -87,12 +87,15 @@ public struct KnownDevice: Codable, Equatable, Sendable {
     /// Cached so the row is complete right after launch.
     public var lastBackup: Date?
     public var backupSize: Int64?
+    /// When this app first saw the device (anchor for the "behind schedule" count of a never-backed-up device).
+    public var firstSeen: Date?
 
     public init(
         udid: String, name: String, productType: String? = nil, productVersion: String? = nil,
         encryption: EncryptionStatus = .unknown, lastSeen: Date,
-        lastBackup: Date? = nil, backupSize: Int64? = nil
+        lastBackup: Date? = nil, backupSize: Int64? = nil, firstSeen: Date? = nil
     ) {
+        self.firstSeen = firstSeen
         self.lastBackup = lastBackup
         self.backupSize = backupSize
         self.udid = udid
@@ -120,6 +123,7 @@ public struct DeviceState: Identifiable, Equatable, Sendable {
     public var backupSize: Int64?
     public var issue: DeviceIssue?
     public var lastSeen: Date?
+    public var firstSeen: Date?
 
     public var isReachable: Bool { !connections.isEmpty }
 

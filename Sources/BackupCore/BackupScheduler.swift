@@ -9,6 +9,8 @@ import Foundation
 public final class BackupScheduler: ObservableObject {
     /// Latest decision per device (shown in the menu).
     @Published public private(set) var decisions: [String: RuleDecision] = [:]
+    /// Devices that are behind their schedule (see `OverdueCalculator`); absent = on track.
+    @Published public private(set) var overdue: [String: OverdueStatus] = [:]
 
     private let controller: BackupController
     private let devices: () -> [DeviceState]
@@ -17,6 +19,8 @@ public final class BackupScheduler: ObservableObject {
     private let macState: () -> MacState
     private let clock: () -> Date
     private let calendar: () -> Calendar
+    private let awakeKeeper: WindowAwakeKeeper?
+    private let keepAwakeEnabled: () -> Bool
     private let tickInterval: TimeInterval
     private var loop: Task<Void, Never>?
     private var holdUntil: Date?
@@ -31,8 +35,12 @@ public final class BackupScheduler: ObservableObject {
         macState: @escaping () -> MacState = { MacState.current() },
         clock: @escaping () -> Date = { Date() },
         calendar: @escaping () -> Calendar = { Calendar.current },
-        tickInterval: TimeInterval = 60
+        awakeKeeper: WindowAwakeKeeper? = nil,
+        keepAwakeEnabled: @escaping () -> Bool = { true },
+        tickInterval: TimeInterval = 30
     ) {
+        self.awakeKeeper = awakeKeeper
+        self.keepAwakeEnabled = keepAwakeEnabled
         self.controller = controller
         self.devices = devices
         self.settings = settings
@@ -57,7 +65,10 @@ public final class BackupScheduler: ObservableObject {
     public func stop() {
         loop?.cancel()
         loop = nil
+        awakeKeeper?.update(shouldHold: false)
     }
+
+    public func isOverdue(_ udid: String) -> Bool { overdue[udid] != nil }
 
     /// Text for the menu: "Next: today 20:00–23:00", "Waiting: battery 14% < 20%". nil when automatic
     /// backups are off or nothing is worth showing.
@@ -95,6 +106,8 @@ public final class BackupScheduler: ObservableObject {
         let mac = macState()
         let held = startsAreHeld
         var updated: [String: RuleDecision] = [:]
+        var updatedOverdue: [String: OverdueStatus] = [:]
+        var windowOpen = false
 
         for device in devices() {
             let udid = device.udid
@@ -110,6 +123,18 @@ public final class BackupScheduler: ObservableObject {
             // succeeded (also not after an app restart), nor retry a failed attempt too early.
             var last = lastBackup(udid)
             if let ours = controller.lastSuccess(for: udid) { last = max(last ?? .distantPast, ours) }
+
+            if deviceSettings.enabled {
+                if let status = OverdueCalculator.status(
+                    now: now, calendar: calendar, settings: deviceSettings, lastBackup: last, firstSeen: device.firstSeen) {
+                    updatedOverdue[udid] = status
+                }
+                // Keep the Mac awake while a backup is due and the window is open (a device that is not
+                // here is still waited for, but only within an explicit window: without one "due" would
+                // mean "all day, every day" for a phone that may never come back).
+                let due = RuleEngine.isDue(now: now, calendar: calendar, settings: deviceSettings, lastBackup: last)
+                if due, device.isReachable || deviceSettings.windowEnabled { windowOpen = true }
+            }
 
             let decision = RuleEngine.evaluate(
                 now: now, calendar: calendar, device: device, mac: mac, settings: deviceSettings,
@@ -133,6 +158,8 @@ public final class BackupScheduler: ObservableObject {
             }
         }
         if updated != decisions { decisions = updated }
+        if updatedOverdue != overdue { overdue = updatedOverdue }
+        awakeKeeper?.update(shouldHold: windowOpen && keepAwakeEnabled() && mac.onACPower == true)
     }
 
     static func queuedText(_ position: Int?) -> String {

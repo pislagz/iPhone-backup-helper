@@ -55,6 +55,15 @@ public final class BackupHistoryStore {
         set(udid, entry)
     }
 
+    /// The backup folder was deleted outside the app: the recorded success no longer describes anything
+    /// on disk. (A recorded failure stays: it only delays the next retry.)
+    public func clearSuccess(_ udid: String) {
+        var entry = history(for: udid)
+        guard entry.lastSuccess != nil else { return }
+        entry.lastSuccess = nil
+        set(udid, entry)
+    }
+
     public func forget(_ udid: String) {
         guard devices.removeValue(forKey: udid) != nil else { return }
         save()

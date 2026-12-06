@@ -30,7 +30,9 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
     public var windowStartMinute: Int
     public var windowEndMinute: Int
 
-    /// 0 = no battery requirement.
+    /// "Don't start a backup when the iPhone's battery is below `minBatteryPercent`."
+    public var batteryLimitEnabled: Bool
+    /// One of `batteryLimitOptions` (10/15/20/30).
     public var minBatteryPercent: Int
     public var ignoreBatteryIfCharging: Bool
     public var connectionPolicy: ConnectionPolicy
@@ -41,8 +43,21 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
     public var minIntervalHours: Int
     /// How long to wait for the user to unlock the iPhone (passcode is needed on every backup).
     public var passcodeWaitSeconds: TimeInterval
-    /// After a failed attempt, try again after this many minutes while still inside the window.
+    /// After a failed attempt, try again after this many minutes (1...3) while the backup is still due.
     public var retryIntervalMinutes: Int
+    /// When automatic backups were switched on (stamped by `SettingsStore`); anchors the "behind"
+    /// count of a device that has never been backed up.
+    public var automaticSince: Date?
+
+    /// Battery thresholds offered in Settings.
+    public static let batteryLimitOptions = [10, 15, 20, 30]
+    public static let defaultBatteryLimit = 20
+    public static let maxRetryIntervalMinutes = 3
+
+    /// The offered threshold closest to `value` (ties go to the lower one).
+    public static func nearestBatteryLimit(_ value: Int) -> Int {
+        batteryLimitOptions.min { abs($0 - value) < abs($1 - value) } ?? defaultBatteryLimit
+    }
 
     public static let allWeekdays: Set<Int> = [1, 2, 3, 4, 5, 6, 7]
 
@@ -54,6 +69,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         windowEnabled: Bool = true,
         windowStartMinute: Int = 20 * 60,
         windowEndMinute: Int = 23 * 60,
+        batteryLimitEnabled: Bool = true,
         minBatteryPercent: Int = 20,
         ignoreBatteryIfCharging: Bool = true,
         connectionPolicy: ConnectionPolicy = .usbOrWiFi,
@@ -61,7 +77,8 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         minFreeDiskGB: Int = 10,
         minIntervalHours: Int = 12,
         passcodeWaitSeconds: TimeInterval = 300,
-        retryIntervalMinutes: Int = 30
+        retryIntervalMinutes: Int = 3,
+        automaticSince: Date? = nil
     ) {
         self.enabled = enabled
         self.frequency = frequency
@@ -70,6 +87,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         self.windowEnabled = windowEnabled
         self.windowStartMinute = windowStartMinute
         self.windowEndMinute = windowEndMinute
+        self.batteryLimitEnabled = batteryLimitEnabled
         self.minBatteryPercent = minBatteryPercent
         self.ignoreBatteryIfCharging = ignoreBatteryIfCharging
         self.connectionPolicy = connectionPolicy
@@ -78,6 +96,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         self.minIntervalHours = minIntervalHours
         self.passcodeWaitSeconds = passcodeWaitSeconds
         self.retryIntervalMinutes = retryIntervalMinutes
+        self.automaticSince = automaticSince
         normalize()
     }
 
@@ -87,17 +106,23 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         weeklyDays = weeklyDays.filter { (1...7).contains($0) }
         windowStartMinute = min(1439, max(0, windowStartMinute))
         windowEndMinute = min(1439, max(0, windowEndMinute))
-        minBatteryPercent = min(100, max(0, minBatteryPercent))
+        // Older versions used 0 for "no battery requirement".
+        if minBatteryPercent <= 0 {
+            batteryLimitEnabled = false
+            minBatteryPercent = Self.defaultBatteryLimit
+        } else {
+            minBatteryPercent = Self.nearestBatteryLimit(minBatteryPercent)
+        }
         minFreeDiskGB = min(10_000, max(0, minFreeDiskGB))
         minIntervalHours = min(24 * 30, max(0, minIntervalHours))
         passcodeWaitSeconds = min(3_600, max(30, passcodeWaitSeconds))
-        retryIntervalMinutes = min(24 * 60, max(1, retryIntervalMinutes))
+        retryIntervalMinutes = min(Self.maxRetryIntervalMinutes, max(1, retryIntervalMinutes))
     }
 
     private enum CodingKeys: String, CodingKey {
         case enabled, frequency, everyHours, weeklyDays, windowEnabled, windowStartMinute, windowEndMinute
-        case minBatteryPercent, ignoreBatteryIfCharging, connectionPolicy, requireACPower
-        case minFreeDiskGB, minIntervalHours, passcodeWaitSeconds, retryIntervalMinutes
+        case batteryLimitEnabled, minBatteryPercent, ignoreBatteryIfCharging, connectionPolicy, requireACPower
+        case minFreeDiskGB, minIntervalHours, passcodeWaitSeconds, retryIntervalMinutes, automaticSince
         // Names used by the M1 stub; read for compatibility.
         case automaticBackupsEnabled
     }
@@ -118,6 +143,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         windowEnabled = value(.windowEnabled, defaults.windowEnabled)
         windowStartMinute = value(.windowStartMinute, defaults.windowStartMinute)
         windowEndMinute = value(.windowEndMinute, defaults.windowEndMinute)
+        batteryLimitEnabled = value(.batteryLimitEnabled, defaults.batteryLimitEnabled)
         minBatteryPercent = value(.minBatteryPercent, defaults.minBatteryPercent)
         ignoreBatteryIfCharging = value(.ignoreBatteryIfCharging, defaults.ignoreBatteryIfCharging)
         connectionPolicy = value(.connectionPolicy, defaults.connectionPolicy)
@@ -126,6 +152,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         minIntervalHours = value(.minIntervalHours, defaults.minIntervalHours)
         passcodeWaitSeconds = value(.passcodeWaitSeconds, defaults.passcodeWaitSeconds)
         retryIntervalMinutes = value(.retryIntervalMinutes, defaults.retryIntervalMinutes)
+        automaticSince = (try? c.decodeIfPresent(Date.self, forKey: .automaticSince)) ?? nil
         normalize()
     }
 
@@ -138,6 +165,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         try c.encode(windowEnabled, forKey: .windowEnabled)
         try c.encode(windowStartMinute, forKey: .windowStartMinute)
         try c.encode(windowEndMinute, forKey: .windowEndMinute)
+        try c.encode(batteryLimitEnabled, forKey: .batteryLimitEnabled)
         try c.encode(minBatteryPercent, forKey: .minBatteryPercent)
         try c.encode(ignoreBatteryIfCharging, forKey: .ignoreBatteryIfCharging)
         try c.encode(connectionPolicy, forKey: .connectionPolicy)
@@ -146,6 +174,7 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
         try c.encode(minIntervalHours, forKey: .minIntervalHours)
         try c.encode(passcodeWaitSeconds, forKey: .passcodeWaitSeconds)
         try c.encode(retryIntervalMinutes, forKey: .retryIntervalMinutes)
+        try c.encodeIfPresent(automaticSince, forKey: .automaticSince)
     }
 }
 
@@ -162,13 +191,17 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     public var appMode: AppMode
     /// "Don't show this again" on the notice that the menu-bar icon is hidden by other icons.
     public var suppressHiddenIconNotice: Bool
+    /// Hold an idle-sleep assertion while a device with automatic backups is inside its window and not
+    /// yet backed up (only on AC power).
+    public var keepAwakeDuringWindows: Bool
 
     public init(
         notifyStarted: Bool = false, notifyNeedsPasscode: Bool = true,
         notifyFinished: Bool = true, notifyFailed: Bool = true,
         showDockIcon: Bool = false,
         appMode: AppMode = .menuBar,
-        suppressHiddenIconNotice: Bool = false
+        suppressHiddenIconNotice: Bool = false,
+        keepAwakeDuringWindows: Bool = true
     ) {
         self.notifyStarted = notifyStarted
         self.notifyNeedsPasscode = notifyNeedsPasscode
@@ -177,10 +210,12 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
         self.showDockIcon = showDockIcon
         self.appMode = appMode
         self.suppressHiddenIconNotice = suppressHiddenIconNotice
+        self.keepAwakeDuringWindows = keepAwakeDuringWindows
     }
 
     private enum CodingKeys: String, CodingKey {
         case notifyStarted, notifyNeedsPasscode, notifyFinished, notifyFailed, showDockIcon, appMode, suppressHiddenIconNotice
+        case keepAwakeDuringWindows
     }
 
     public init(from decoder: Decoder) throws {
@@ -193,5 +228,6 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
         showDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showDockIcon)) ?? d.showDockIcon
         appMode = (try? c.decodeIfPresent(AppMode.self, forKey: .appMode)) ?? d.appMode
         suppressHiddenIconNotice = (try? c.decodeIfPresent(Bool.self, forKey: .suppressHiddenIconNotice)) ?? d.suppressHiddenIconNotice
+        keepAwakeDuringWindows = (try? c.decodeIfPresent(Bool.self, forKey: .keepAwakeDuringWindows)) ?? d.keepAwakeDuringWindows
     }
 }
