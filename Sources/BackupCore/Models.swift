@@ -84,11 +84,17 @@ public struct KnownDevice: Codable, Equatable, Sendable {
     public var productVersion: String?
     public var encryption: EncryptionStatus
     public var lastSeen: Date
+    /// Cached so the row is complete right after launch.
+    public var lastBackup: Date?
+    public var backupSize: Int64?
 
     public init(
         udid: String, name: String, productType: String? = nil, productVersion: String? = nil,
-        encryption: EncryptionStatus = .unknown, lastSeen: Date
+        encryption: EncryptionStatus = .unknown, lastSeen: Date,
+        lastBackup: Date? = nil, backupSize: Int64? = nil
     ) {
+        self.lastBackup = lastBackup
+        self.backupSize = backupSize
         self.udid = udid
         self.name = name
         self.productType = productType
@@ -110,6 +116,8 @@ public struct DeviceState: Identifiable, Equatable, Sendable {
     public var encryption: EncryptionStatus
     public var wifiSyncEnabled: Bool?
     public var lastBackup: Date?
+    /// Size of the device's backup folder on disk; nil when unknown.
+    public var backupSize: Int64?
     public var issue: DeviceIssue?
     public var lastSeen: Date?
 

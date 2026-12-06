@@ -25,6 +25,30 @@ public struct BackupFolder: Sendable {
         return BackupMetadata.lastBackupDate(infoPlist: info, statusPlist: status)
     }
 
+    /// Space the backup of `udid` occupies on disk (allocated size, so it matches Finder), or nil when the
+    /// folder is missing or unreadable (e.g. no Full Disk Access). Symlinks are counted as themselves and
+    /// never followed. Blocking: call from a background queue.
+    public func sizeOnDisk(udid: String) -> Int64? {
+        Self.allocatedSize(of: directory(for: udid))
+    }
+
+    static func allocatedSize(of directory: URL) -> Int64? {
+        let fm = FileManager.default
+        guard (try? fm.contentsOfDirectory(atPath: directory.path)) != nil else { return nil }
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isSymbolicLinkKey, .isRegularFileKey]
+        guard let walker = fm.enumerator(
+            at: directory, includingPropertiesForKeys: keys, options: [], errorHandler: { _, _ in true })
+        else { return nil }
+        var total: Int64 = 0
+        for case let url as URL in walker {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
+            if values.isSymbolicLink == true { continue }
+            guard values.isRegularFile == true else { continue }
+            total += Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
+        }
+        return total
+    }
+
     public func accessStatus() -> FullDiskAccess.Status {
         FullDiskAccess.status(backupRoot: root)
     }

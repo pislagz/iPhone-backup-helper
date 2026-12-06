@@ -87,6 +87,14 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] Settings persist across restarts (`~/Library/Application Support/iPhoneBackupHelper/settings.json`).
 - [ ] Notification toggles (started / needs passcode / finished / failed) each work.
 
+## 7b. Row details, size and shortcuts
+
+- [ ] **Last backup time**: after a backup the row reads `Last backup: Today at HH:MM`; the next day `Yesterday at HH:MM`; older `30 Nov at HH:MM` (with the year only for a previous year); a device never backed up says `Last backup: never`. Same text on a "Not reachable" row. Switch System Settings › General › Date & Time to 12-hour/24-hour clock and relaunch: the row follows it.
+- [ ] **Failed backup keeps the last success**: make a backup fail (unplug mid-backup). The row still shows the previous successful time (not "never"); the failure is still reported as before.
+- [ ] **Backup size**: the row shows ` · 48.2 GB` after the time, similar to Finder's Manage Backups (allocated size). It appears a few seconds after launch (also for not-reachable devices), is updated after a successful backup, and is there at once on the next launch (cached in `devices.json`). The UI never freezes while it is computed.
+- [ ] Without Full Disk Access (and no cached size): no size is shown, just the time; no error.
+- [ ] **⌘W** closes the Settings window and the device window (Windows mode); the app keeps running. File › Close is enabled while a window is key. **⌘M** (Window › Minimize) minimises the window.
+
 ## 8. Offline
 
 - [ ] Run the firewall procedure in `docs/OFFLINE.md` for USB and Wi-Fi. Zero non-local connections.

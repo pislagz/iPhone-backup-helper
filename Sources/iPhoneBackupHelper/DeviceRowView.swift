@@ -138,10 +138,14 @@ struct DeviceRowView: View {
         device.isReachable && device.issue != nil
     }
 
+    private func lastBackupLine(now: Date) -> String {
+        LastBackupText.line(date: device.lastBackup, size: device.backupSize, now: now)
+    }
+
     private func statusLine(now: Date) -> String {
         if !device.isReachable {
             let seen = device.lastSeen.map { "last seen " + RelativeTime.string(for: $0, now: now) } ?? "not seen yet"
-            return "Not reachable (\(seen)) · Last backup: \(RelativeTime.string(for: device.lastBackup, now: now))"
+            return "Not reachable (\(seen)) · \(lastBackupLine(now: now))"
         }
         if let issue = device.issue {
             switch issue {
@@ -152,7 +156,7 @@ struct DeviceRowView: View {
                 return "\(hint) · \(reason)"
             }
         }
-        var text = "Last backup: \(RelativeTime.string(for: device.lastBackup, now: now))"
+        var text = lastBackupLine(now: now)
         if device.connections == [.wifi], device.wifiSyncEnabled == false {
             text += " · Wi-Fi sync is off in Finder"
         }

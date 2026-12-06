@@ -130,3 +130,19 @@ final class DeviceRegistryTests: XCTestCase {
         XCTAssertEqual(registry.states().first?.lastBackup, t0)
     }
 }
+
+final class DeviceRegistryBackupInfoTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testNilDateAndSizeKeepCachedValues() {
+        let known = KnownDevice(udid: "U", name: "P", lastSeen: t0, lastBackup: t0, backupSize: 42)
+        var registry = DeviceRegistry(known: [known])
+        XCTAssertEqual(registry.states().first?.lastBackup, t0)
+        XCTAssertEqual(registry.states().first?.backupSize, 42)
+        XCTAssertFalse(registry.applyLastBackup(udid: "U", date: nil))
+        XCTAssertFalse(registry.applyBackupSize(udid: "U", size: nil))
+        XCTAssertEqual(registry.states().first?.lastBackup, t0)
+        XCTAssertTrue(registry.applyBackupSize(udid: "U", size: 7))
+        XCTAssertEqual(registry.knownDevices().first?.backupSize, 7)
+    }
+}

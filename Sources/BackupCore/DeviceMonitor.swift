@@ -23,6 +23,8 @@ public final class DeviceMonitor: ObservableObject {
     private var registry: DeviceRegistry
     private var loop: Task<Void, Never>?
     private var nextFolderCheck = Date.distantPast
+    private var sizesStale = true
+    private var sizeTask: Task<Void, Never>?
 
     public init(
         backend: DeviceBackend = NativeDeviceBackend(),
@@ -79,6 +81,7 @@ public final class DeviceMonitor: ObservableObject {
     /// Re-read backup dates and Full Disk Access status on the next tick.
     public func refreshBackupFolderSoon() {
         nextFolderCheck = .distantPast
+        sizesStale = true
     }
 
     // MARK: - One polling step
@@ -134,7 +137,31 @@ public final class DeviceMonitor: ObservableObject {
             }
         }
         diskAccess = access
-        for udid in udids { registry.applyLastBackup(udid: udid, date: dates[udid]) }
+        var changed = false
+        for udid in udids where registry.applyLastBackup(udid: udid, date: dates[udid]) { changed = true }
+        if changed { save() }
+        if sizesStale, sizeTask == nil { startSizeRefresh(udids: udids) }
+    }
+
+    /// Folder sizes can take a while on big backups: compute them off the main actor, outside the poll loop.
+    private func startSizeRefresh(udids: [String]) {
+        sizesStale = false
+        let folder = backupFolder
+        sizeTask = Task { [weak self] in
+            let sizes = await withCheckedContinuation { (continuation: CheckedContinuation<[String: Int64], Never>) in
+                DispatchQueue.global(qos: .utility).async {
+                    var sizes: [String: Int64] = [:]
+                    for udid in udids { if let size = folder.sizeOnDisk(udid: udid) { sizes[udid] = size } }
+                    continuation.resume(returning: sizes)
+                }
+            }
+            guard let self else { return }
+            var changed = false
+            for (udid, size) in sizes where self.registry.applyBackupSize(udid: udid, size: size) { changed = true }
+            self.sizeTask = nil
+            if changed { self.save(); self.publish() }
+            if self.sizesStale { self.nextFolderCheck = .distantPast } // a backup finished meanwhile
+        }
     }
 
     private func save() {

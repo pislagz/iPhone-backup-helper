@@ -17,6 +17,7 @@ public struct DeviceRegistry: Sendable {
         var details: DeviceDetails?
         var issue: DeviceIssue?
         var lastBackup: Date?
+        var backupSize: Int64?
         var lastSeen: Date?
         var nextProbe: Date?
         var probing = false
@@ -30,7 +31,7 @@ public struct DeviceRegistry: Sendable {
     public init(known: [KnownDevice] = [], timing: Timing = Timing()) {
         self.timing = timing
         for device in known {
-            entries[device.udid] = Entry(known: device, lastSeen: device.lastSeen)
+            entries[device.udid] = Entry(known: device, lastBackup: device.lastBackup, backupSize: device.backupSize, lastSeen: device.lastSeen)
         }
     }
 
@@ -69,6 +70,8 @@ public struct DeviceRegistry: Sendable {
         entries.values.compactMap { entry in
             guard var known = entry.known else { return nil }
             if let seen = entry.lastSeen { known.lastSeen = seen }
+            known.lastBackup = entry.lastBackup
+            known.backupSize = entry.backupSize
             return known
         }
     }
@@ -140,8 +143,21 @@ public struct DeviceRegistry: Sendable {
         return true
     }
 
-    public mutating func applyLastBackup(udid: String, date: Date?) {
+    /// Returns true when something to persist changed. A nil date (no readable backup, or the last attempt
+    /// failed) keeps the last successful time we know.
+    @discardableResult
+    public mutating func applyLastBackup(udid: String, date: Date?) -> Bool {
+        guard let date, entries[udid]?.lastBackup != date else { return false }
         entries[udid]?.lastBackup = date
+        return true
+    }
+
+    /// nil (unreadable) keeps the cached size.
+    @discardableResult
+    public mutating func applyBackupSize(udid: String, size: Int64?) -> Bool {
+        guard let size, entries[udid]?.backupSize != size else { return false }
+        entries[udid]?.backupSize = size
+        return true
     }
 
     /// UDIDs we should look up backup dates for.
@@ -162,6 +178,7 @@ public struct DeviceRegistry: Sendable {
                 encryption: details?.encryption ?? known?.encryption ?? .unknown,
                 wifiSyncEnabled: details?.wifiSyncEnabled,
                 lastBackup: entry.lastBackup,
+                backupSize: entry.backupSize,
                 issue: entry.issue,
                 lastSeen: entry.lastSeen)
         }.sorted {
@@ -174,6 +191,8 @@ public struct DeviceRegistry: Sendable {
     private static func differsIgnoringLastSeen(_ a: KnownDevice, _ b: KnownDevice) -> Bool {
         var a = a, b = b
         a.lastSeen = b.lastSeen
+        a.lastBackup = b.lastBackup
+        a.backupSize = b.backupSize
         return a != b
     }
 }

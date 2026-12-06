@@ -27,7 +27,7 @@ The app has two modes (Settings → General → **App mode**):
 - **Menu bar (default).** The app lives in the menu bar and keeps running there. **Left-click** the iPhone icon for the device list (Back up now, schedule status). **Right-click** (or ctrl-click) it for **Settings…** and **Quit iPhone Backup Helper**. Opening the app from Applications (or double-clicking it again) shows only the **Settings** window; closing that window doesn't quit the app. A login-item start shows no window. The Dock icon only appears while Settings is open (or always, with Settings → General → **Show icon in Dock**). On MacBooks with a notch, macOS can hide the icon when the menu bar is full: remove other menu-bar items, or switch to Windows mode (see Troubleshooting below).
 - **Windows (no menu-bar icon).** No menu-bar icon; the Dock icon is always shown. Opening the app or clicking its Dock icon opens the device window; Settings opens as its own window. Closing windows keeps the app (and its schedules) running; quit with the Quit button, ⌘Q or the Dock menu. The switch applies immediately, no restart.
 
-- **Each device row** shows its name, model, iOS version, battery level (with a bolt while charging), a lock icon if its backups are encrypted, a USB or Wi-Fi icon, and the time of the last backup (Finder backups included). Devices you connected before stay in the list as "Not reachable".
+- **Each device row** shows its name, model, iOS version, battery level (with a bolt while charging), a lock icon if its backups are encrypted, a USB or Wi-Fi icon, and the time of the last backup (Finder backups included) with the size of its backup on disk, e.g. `Last backup: Today at 20:04 · 48.2 GB` (the size needs Full Disk Access; without it only the time is shown). Devices you connected before stay in the list as "Not reachable".
 - **Back up now** starts a backup immediately. A progress bar and a Cancel button appear while it runs. If another device is being backed up, this one shows **Queued** and starts when its turn comes (one backup at a time; Cancel removes it from the queue).
 - **Settings…** opens the settings window:
   - per device: automatic backups on/off, frequency (daily, every N hours, or on chosen weekdays), time window (may cross midnight), minimum battery % (optionally ignored while charging), USB only or USB + Wi-Fi, require the Mac on AC power, minimum free disk space, minimum time since the last successful backup, how long to wait for the passcode, retry interval inside the window, and "Forget device" (removes the device and its settings; never its backups);
@@ -54,6 +54,18 @@ Restores happen in Finder, as always: select the iPhone → **Restore Backup…*
 ## Troubleshooting
 
 - **I can't see the menu-bar icon.** When the menu bar is full, macOS hides the icon (on MacBooks with a notch, extra icons vanish behind the notch). The app still runs. If it detects this, a manual launch shows a notice (and a login-item start posts a notification) with a **Switch to Windows mode** button; Settings › General also shows a warning next to **App mode**. Windows mode needs no menu-bar icon: the app uses a Dock icon and a regular window. Switch any time in Settings › General › App mode. The detection is a heuristic and can be wrong; "Don't show this again" silences the notice.
+
+## Uninstall
+
+1. Quit the app: right-click the menu-bar icon › **Quit iPhone Backup Helper** (⌘Q in Windows mode).
+2. Remove it from Login Items: System Settings › General › Login Items (or turn off Settings › General › **Launch at login** before quitting).
+3. Delete **iPhone Backup Helper.app** from `/Applications`.
+4. Optional, delete its settings and logs:
+   - `~/Library/Application Support/iPhoneBackupHelper/` (`settings.json`, `devices.json`, `state.json`)
+   - `~/Library/Logs/iPhoneBackupHelper/`
+5. Remove it from System Settings › Privacy & Security › **Full Disk Access** (select it, press −).
+
+Your backups in `~/Library/Application Support/MobileSync/Backup` belong to Finder and are **not** deleted by any of this. Manage or delete them in Finder › (select the iPhone) › **Manage Backups…**.
 
 ## Documents
 
