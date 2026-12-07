@@ -144,7 +144,9 @@ public enum MenuBarStatus {
             summary = "Automatic backups are off"
         } else {
             icon = .plain
-            summary = devices.isEmpty ? nil : (scheduled.isEmpty ? "Nothing due yet" : "Waiting for the next backup")
+            // Only say something when a backup is actually due (window open, not done yet).
+            let dueNow = scheduled.contains { $0.day?.due == true && $0.day?.done == false }
+            summary = dueNow ? "Waiting for the next backup" : nil
         }
 
         return MenuBarSnapshot(

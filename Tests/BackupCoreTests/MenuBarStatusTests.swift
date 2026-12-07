@@ -141,6 +141,19 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertNil(make([]).summary)
     }
 
+    func testSummaryOnlyWhenSomethingIsDue() {
+        // Window not opened yet: no "Nothing due yet" line.
+        XCTAssertNil(make([device(day: DayStatus(scheduled: true, done: false, due: false))]).summary)
+        XCTAssertNil(make([device(day: DayStatus(scheduled: false, done: false))]).summary)
+        XCTAssertEqual(make([device(day: DayStatus(scheduled: true, done: false))]).summary, "Waiting for the next backup")
+    }
+
+    func testBackupEarlierTodayShowsCheckmarkBeforeTheWindow() {
+        let s = make([device(day: DayStatus(scheduled: true, done: true, due: false))])
+        XCTAssertEqual(s.icon, .done)
+        XCTAssertEqual(s.summary, "All backed up")
+    }
+
     func testAutomaticBackupsOffEverywhereDimsTheIconWithoutBadge() {
         let s = make([device("A", automatic: false), device("B", automatic: false)])
         XCTAssertEqual(s.icon, .off)

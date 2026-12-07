@@ -33,7 +33,18 @@ final class DayStatusTests: XCTestCase {
     }
 
     func testWindowNotOpenedYet() {
-        XCTAssertEqual(status("2026-12-07 12:00", last: "2026-12-06 21:00"), DayStatus(scheduled: false, done: false))
+        XCTAssertEqual(status("2026-12-07 12:00", last: "2026-12-06 21:00"), DayStatus(scheduled: true, done: false, due: false))
+    }
+
+    func testBackupEarlierTodayCountsBeforeTheWindowOpens() {
+        // Finder backup at 13:33, window 20:00–23:00: ✓ for the whole calendar day.
+        XCTAssertEqual(status("2026-12-07 13:46", last: "2026-12-07 13:33"), DayStatus(scheduled: true, done: true, due: false))
+        XCTAssertEqual(status("2026-12-07 00:10", last: "2026-12-06 23:59").done, false, "yesterday doesn't count")
+    }
+
+    func testEveryHoursNotScheduledBeforeTheWindowOpens() {
+        let s = settings { $0.frequency = .everyHours; $0.everyHours = 6 }
+        XCTAssertEqual(status("2026-12-07 12:00", last: "2026-12-07 11:00", s), DayStatus(scheduled: false, done: false))
     }
 
     func testOpenWindowNotDoneThenDone() {
@@ -43,7 +54,7 @@ final class DayStatusTests: XCTestCase {
 
     func testStaysDoneAfterTheWindowClosesUntilMidnight() {
         XCTAssertEqual(status("2026-12-07 23:50", last: "2026-12-07 21:14").done, true)
-        XCTAssertEqual(status("2026-12-08 08:00", last: "2026-12-07 21:14"), DayStatus(scheduled: false, done: false), "reset")
+        XCTAssertEqual(status("2026-12-08 08:00", last: "2026-12-07 21:14"), DayStatus(scheduled: true, done: false, due: false), "reset at midnight")
     }
 
     func testManualBackupEarlierTheSameDayCounts() {
@@ -54,7 +65,7 @@ final class DayStatusTests: XCTestCase {
         let s = settings { $0.windowStartMinute = 22 * 60; $0.windowEndMinute = 2 * 60 }
         XCTAssertEqual(status("2026-12-08 01:00", last: "2026-12-07 22:30", s), DayStatus(scheduled: true, done: true))
         XCTAssertEqual(status("2026-12-08 01:00", last: "2026-12-06 22:30", s), DayStatus(scheduled: true, done: false))
-        XCTAssertEqual(status("2026-12-08 03:00", last: "2026-12-07 22:30", s).scheduled, false)
+        XCTAssertEqual(status("2026-12-08 03:00", last: "2026-12-07 22:30", s), DayStatus(scheduled: true, done: false, due: false), "yesterday's window is over")
     }
 
     func testNoWindowCountsPerDay() {
