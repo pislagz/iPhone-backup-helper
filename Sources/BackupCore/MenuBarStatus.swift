@@ -35,12 +35,13 @@ public struct DeviceStatusInput: Equatable, Sendable {
     /// The last attempt, when it needs the user (disk full).
     public var result: BackupResult?
     public var lastBackup: Date?
+    public var isTablet: Bool
 
     public init(
         udid: String, name: String, automatic: Bool = false, reachable: Bool = true,
         issue: DeviceIssue? = nil, job: BackupJob? = nil, overdue: OverdueStatus? = nil,
         day: DayStatus? = nil, block: RuleEngine.BlockReason? = nil, waitReason: String? = nil,
-        result: BackupResult? = nil, lastBackup: Date? = nil
+        result: BackupResult? = nil, lastBackup: Date? = nil, isTablet: Bool = false
     ) {
         self.udid = udid
         self.name = name
@@ -54,11 +55,17 @@ public struct DeviceStatusInput: Equatable, Sendable {
         self.waitReason = waitReason
         self.result = result
         self.lastBackup = lastBackup
+        self.isTablet = isTablet
     }
 
     var isWaitingForPasscode: Bool { job?.phase == .waitingForPasscode }
     var isWaitingForTrust: Bool { automatic && reachable && issue == .needsTrust && job == nil }
     var needsDiskSpace: Bool { job == nil && result?.kind == .diskFull }
+    var isBackingUp: Bool { job != nil && !isWaitingForPasscode }
+    /// Trust is needed to back up (also for a manual "Back up now", so no `automatic` requirement).
+    var isWaitingForTrustToBackUp: Bool { reachable && issue == .needsTrust && job == nil }
+    /// Overdue or a problem that needs action on this device (not counting Full Disk Access, which is global).
+    var needsAttention: Bool { (automatic && overdue != nil) || needsDiskSpace }
 }
 
 /// One-line message under the menu-bar icon.
@@ -107,7 +114,7 @@ public enum MenuBarStatus {
     ) -> MenuBarSnapshot {
         let passcode = devices.filter(\.isWaitingForPasscode)
         let trust = devices.filter(\.isWaitingForTrust)
-        let running = devices.filter { $0.job != nil && !$0.isWaitingForPasscode }
+        let running = devices.filter(\.isBackingUp)
         let overdue = devices.filter { $0.automatic && $0.overdue != nil }
         let needsAction = devices.filter(\.needsDiskSpace)
         let scheduled = devices.filter { $0.day?.scheduled == true }

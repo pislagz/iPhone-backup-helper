@@ -12,16 +12,17 @@ struct DeviceRowView: View {
     var scheduleText: String?
     /// Set when automatic backups are on and scheduled windows were missed.
     var overdue: OverdueStatus?
+    /// Input of the per-device icon state (from MenuBarStatusCenter); nil until the first computation.
+    var status: DeviceStatusInput?
+    var fullDiskAccessDenied = false
+    @Environment(\.colorScheme) private var colorScheme
     let onBackUp: () -> Void
     let onCancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: device.isTablet ? "ipad" : "iphone")
-                    .font(.title2)
-                    .frame(width: 26)
-                    .opacity(device.isReachable ? 1 : 0.5)
+                deviceIcon
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name)
                         .font(.body.weight(.semibold))
@@ -79,6 +80,24 @@ struct DeviceRowView: View {
                         .help(canStart ? "Back up this device now" : "The device must be connected and trusted.")
                 }
             }
+        }
+    }
+
+    /// Phone icon with this device's own badge. Re-evaluated every minute (midnight reset); fast ticks
+    /// only while this device is backing up.
+    private var deviceIcon: some View {
+        let input = status ?? DeviceStatusInput(
+            udid: device.udid, name: device.name, reachable: device.isReachable, lastBackup: device.lastBackup,
+            isTablet: device.isTablet)
+        let animated = input.job != nil && input.job?.phase != .waitingForPasscode
+        return TimelineView(.periodic(from: .now, by: animated ? StatusIconStyle.tickInterval : 60)) { context in
+            let state = DeviceIconState.make(input, fullDiskAccessDenied: fullDiskAccessDenied, now: context.date)
+            let frame = animated ? Int(context.date.timeIntervalSinceReferenceDate / StatusIconStyle.tickInterval) : 0
+            Image(nsImage: RowIconRenderer.image(
+                tablet: device.isTablet, badge: state.badge, dimmed: state.dimmed,
+                dark: colorScheme == .dark, frame: frame))
+                .frame(width: 28)
+                .help(state.tooltip)
         }
     }
 

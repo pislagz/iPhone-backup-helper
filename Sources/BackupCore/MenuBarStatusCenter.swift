@@ -6,6 +6,9 @@ import Foundation
 @MainActor
 public final class MenuBarStatusCenter: ObservableObject {
     @Published public private(set) var snapshot = MenuBarSnapshot.empty
+    /// Per-device inputs of the last computation (the device rows derive their own icon from these).
+    @Published public private(set) var inputs: [String: DeviceStatusInput] = [:]
+    @Published public private(set) var fullDiskAccessDenied = false
 
     private let monitor: DeviceMonitor
     private let backups: BackupController
@@ -63,10 +66,14 @@ public final class MenuBarStatusCenter: ObservableObject {
                 reachable: device.isReachable, issue: device.issue, job: backups.jobs[device.udid],
                 overdue: scheduler.overdue[device.udid], day: scheduler.dayStatus[device.udid],
                 block: scheduler.blocks[device.udid], waitReason: scheduler.decisions[device.udid]?.reason,
-                result: backups.results[device.udid], lastBackup: last)
+                result: backups.results[device.udid], lastBackup: last, isTablet: device.isTablet)
         }
         let new = MenuBarStatus.make(
             devices: inputs, fullDiskAccessDenied: monitor.diskAccess == .denied, now: now)
         if new != snapshot { snapshot = new }
+        let byUDID = Dictionary(inputs.map { ($0.udid, $0) }, uniquingKeysWith: { $1 })
+        if byUDID != self.inputs { self.inputs = byUDID }
+        let denied = monitor.diskAccess == .denied
+        if denied != fullDiskAccessDenied { fullDiskAccessDenied = denied }
     }
 }

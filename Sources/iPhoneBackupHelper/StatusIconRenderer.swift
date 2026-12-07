@@ -58,6 +58,12 @@ enum StatusIconRenderer {
             phone.draw(at: origin, from: .zero, operation: .sourceOver, fraction: phoneAlpha)
         }
 
+        drawBadge(kind: kind, color: color, frame: frame, in: rect)
+    }
+
+    /// Draws the badge of `kind` in the bottom-right corner of a 20×18 pt coordinate space (the knockout
+    /// clears the phone behind it). Shared by the menu-bar icon and the device rows. `plain`/`off`: nothing.
+    static func drawBadge(kind: MenuBarIconKind, color: NSColor, frame: Int, in rect: NSRect) {
         // Badge centre, bottom-right.
         let wide = kind == .doneAll
         let center = NSPoint(x: rect.maxX - (wide ? 6.5 : 5), y: 5)
@@ -128,7 +134,7 @@ enum StatusIconRenderer {
         arc.stroke()
     }
 
-    private static func symbol(_ name: String, pointSize: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSImage? {
+    static func symbol(_ name: String, pointSize: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSImage? {
         let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return nil }
@@ -149,5 +155,63 @@ enum StatusIconRenderer {
         image.draw(
             at: NSPoint(x: center.x - image.size.width / 2, y: center.y - image.size.height / 2),
             from: .zero, operation: .sourceOver, fraction: 1)
+    }
+}
+
+extension DeviceBadge {
+    /// The menu-bar glyph with the same look.
+    var iconKind: MenuBarIconKind {
+        switch self {
+        case .passcode: return .passcode
+        case .backingUp: return .backingUp
+        case .attention: return .attention
+        case .done: return .done
+        }
+    }
+}
+
+/// Draws the phone icon of a device row: the phone glyph (dimmed on its own) plus the badge of
+/// `DeviceBadge` in full strength. Monochrome in the row's text colour; only "!" is orange.
+enum RowIconRenderer {
+    private struct Key: Hashable {
+        var tablet: Bool
+        var badge: DeviceBadge?
+        var dimmed: Bool
+        var dark: Bool
+        var frame: Int
+    }
+
+    private static var cache: [Key: NSImage] = [:]
+    private static let scale: CGFloat = 1.3
+    private static let logical = NSSize(width: 20, height: 18)
+    /// Same fade as the "Not connected" name in the row.
+    static let dimmedAlpha: CGFloat = 0.5
+
+    /// Size in points, to give the SwiftUI frame.
+    static var size: NSSize { NSSize(width: logical.width * scale, height: logical.height * scale) }
+
+    static func image(tablet: Bool, badge: DeviceBadge?, dimmed: Bool, dark: Bool, frame: Int) -> NSImage {
+        let frame = badge == .backingUp ? frame % StatusIconStyle.frames : 0
+        let key = Key(tablet: tablet, badge: badge, dimmed: dimmed, dark: dark, frame: frame)
+        if let cached = cache[key] { return cached }
+        let image = NSImage(size: size, flipped: false) { _ in
+            let transform = NSAffineTransform()
+            transform.scale(by: scale)
+            transform.concat()
+            let rect = NSRect(origin: .zero, size: logical)
+            let color: NSColor = dark ? .white : .black
+            if let phone = StatusIconRenderer.symbol(tablet ? "ipad" : "iphone.gen3", pointSize: 16, weight: .regular, color: color) {
+                let origin = NSPoint(x: (rect.width - phone.size.width) / 2 - 1, y: (rect.height - phone.size.height) / 2)
+                phone.draw(at: origin, from: .zero, operation: .sourceOver, fraction: dimmed ? dimmedAlpha : 1)
+            }
+            if let badge {
+                StatusIconRenderer.drawBadge(
+                    kind: badge.iconKind, color: badge == .attention ? .systemOrange : color, frame: frame, in: rect)
+            }
+            return true
+        }
+        image.isTemplate = false
+        cache[key] = image
+        return image
     }
 }

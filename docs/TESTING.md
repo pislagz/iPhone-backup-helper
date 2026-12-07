@@ -15,6 +15,11 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 - [ ] Plug in the iPhone by USB: it appears within a few seconds with name, model, iOS version, battery % (and the bolt when charging), lock icon (encrypted or not), USB icon, "Last backup" time.
 - [ ] Unplug: the row stays; only the phone icon and name fade; top right shows grey "Not connected" (hover: "Last seen …"); the line below reads just `Last backup: … · size` on one line.
+- [ ] **Row icon (popover and Windows-mode window)**: backed up today → ✓ at the bottom right of the row's phone; none if the last backup was yesterday (and at 00:00 the ✓ goes within a minute). Hover the icon: "Backed up today at HH:MM".
+- [ ] Unplug a device with ✓: the phone glyph greys out, the ✓ stays fully bright; hover: "Not connected · backed up today at …". Plug in again: whole icon full white/black.
+- [ ] Automatic backups off for the device: glyph dimmed (same level as the not-connected fade), ✓ still there after a manual Back up now, badge bright.
+- [ ] Back up now with a locked phone / before Trust: padlock on the row (also with automatic off); during the transfer: blinking dot only on that device's row (other rows stay still); hover "Backing up 42%".
+- [ ] Overdue device or disk full / missing Full Disk Access: orange "!" on the row (the only coloured badge; the menu-bar icon stays black/white). No ✓✓ ever in the list. Check light and dark mode, and an iPad if available.
 - [ ] Popover layout: model line ends "· Encrypted" / "· Not encrypted" (no padlock icon in the row); "Next: …" and **Back up now** sit on the same line; no status line wraps (long ones truncate with …, full text on hover); no blue focus ring on Settings… when the popover opens.
 - [ ] Locked phone: the row says the status can't be read but a backup can still start (see section 9). Untrusted Mac (Reset Location & Privacy on the phone): "Tap Trust …", and after tapping Trust it recovers without restarting the app.
 - [ ] Wi-Fi: with the cable unplugged and "Show this iPhone when on Wi-Fi" on, the phone shows the Wi-Fi icon (it may need to be charging or awake). With Wi-Fi sync off in Finder the row says so.
