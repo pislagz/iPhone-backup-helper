@@ -113,26 +113,24 @@ final class PendingBackupTrackerTests: XCTestCase {
         XCTAssertEqual(entry().phase(now: at(115), reachable: true, needsTrust: false, jobRunning: false, passcodeWaiting: false), .retrying(45))
     }
 
-    func testMinutesLeftRoundsUpAndEndsWithLessThanOne() {
-        XCTAssertEqual(PendingBackupText.minutesLeft(900), "15 min left")
-        XCTAssertEqual(PendingBackupText.minutesLeft(840.5), "15 min left")
-        XCTAssertEqual(PendingBackupText.minutesLeft(840), "14 min left")
-        XCTAssertEqual(PendingBackupText.minutesLeft(61), "2 min left")
-        XCTAssertEqual(PendingBackupText.minutesLeft(60), "1 min left")
-        XCTAssertEqual(PendingBackupText.minutesLeft(59.9), "<1 min left")
-        XCTAssertEqual(PendingBackupText.minutesLeft(0), "<1 min left")
+    func testCountdownIsMinutesAndSecondsRoundedUp() {
+        XCTAssertEqual(PendingBackupText.countdown(900), "15:00")
+        XCTAssertEqual(PendingBackupText.countdown(894.2), "14:55")
+        XCTAssertEqual(PendingBackupText.countdown(61), "01:01")
+        XCTAssertEqual(PendingBackupText.countdown(0.3), "00:01")
+        XCTAssertEqual(PendingBackupText.countdown(0), "00:00")
     }
 
-    func testLines() {
-        XCTAssertEqual(PendingBackupText.line(phase: .waitingForDevice, kind: "iPhone", remaining: 840),
-                       "Backup pending: waiting for iPhone · 14 min left")
-        XCTAssertEqual(PendingBackupText.line(phase: .waitingForPasscode, kind: "iPhone", remaining: 720),
-                       "Backup pending: enter passcode on iPhone · 12 min left")
-        XCTAssertEqual(PendingBackupText.line(phase: .retrying(44.2), kind: "iPhone", remaining: 660),
-                       "Backup pending: retrying in 0:45 · 11 min left")
-        XCTAssertEqual(PendingBackupText.line(phase: .waitingForTrust, kind: "iPad", remaining: 30),
-                       "Backup pending: tap Trust on iPad · <1 min left")
-        XCTAssertNil(PendingBackupText.line(phase: .backingUp, kind: "iPhone", remaining: 500))
+    func testStatusTexts() {
+        XCTAssertEqual(PendingBackupText.status(phase: .waitingForDevice, kind: "iPhone"), "Waiting for iPhone…")
+        XCTAssertEqual(PendingBackupText.status(phase: .waitingForPasscode, kind: "iPhone"), "Enter passcode on iPhone…")
+        XCTAssertEqual(PendingBackupText.status(phase: .retrying(44), kind: "iPhone"), "Retrying…")
+        XCTAssertEqual(PendingBackupText.status(phase: .waitingForTrust, kind: "iPad"), "Tap Trust on iPad")
+        XCTAssertNil(PendingBackupText.status(phase: .backingUp, kind: "iPhone"))
+        XCTAssertTrue(PendingBackupText.needsUser(.waitingForPasscode))
+        XCTAssertTrue(PendingBackupText.needsUser(.waitingForTrust))
+        XCTAssertFalse(PendingBackupText.needsUser(.retrying(5)))
+        XCTAssertFalse(PendingBackupText.needsUser(.waitingForDevice))
     }
 
     func testTooltipMentionsTheDeadline() {
@@ -339,6 +337,17 @@ final class PendingBackupSchedulerTests: XCTestCase {
         XCTAssertTrue(scheduler.pending.isEmpty)
         scheduler.evaluate()
         XCTAssertEqual(engine.targets, 1, "done: no second backup")
+    }
+
+    func testCancelPendingAlsoStopsItsRunningAttempt() async {
+        engine.behavior = .hold
+        devices = [present()]
+        scheduler.backUpNow(udid: "A")
+        XCTAssertTrue(controller.isRunning("A"))
+        scheduler.cancelPending(udid: "A")
+        await waitUntil { self.controller.jobs.isEmpty }
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertNil(scheduler.didntBackUp["A"])
     }
 
     func testCancelPendingReturnsToIdleWithoutAMessage() {

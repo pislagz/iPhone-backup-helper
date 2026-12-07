@@ -46,7 +46,8 @@ struct MenuContentView: View {
                         status: statusCenter.inputs[device.udid],
                         fullDiskAccessDenied: statusCenter.fullDiskAccessDenied,
                         onBackUp: { scheduler.backUpNow(udid: device.udid) },
-                        onCancel: { backups.cancel(udid: device.udid) })
+                        onCancelPending: { scheduler.cancelPending(udid: device.udid) },
+                        onStop: { scheduler.stopBackup(udid: device.udid) })
                     if device.id != monitor.devices.last?.id { Divider() }
                 }
             }

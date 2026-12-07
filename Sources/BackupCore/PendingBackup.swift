@@ -172,29 +172,26 @@ public struct PendingBackupTracker: Equatable, Sendable {
 
 /// Text of the pending row line and its tooltip.
 public enum PendingBackupText {
-    /// "14 min left", rounded up; "<1 min left" for the last minute.
-    public static func minutesLeft(_ remaining: TimeInterval) -> String {
-        if remaining < 60 { return "<1 min left" }
-        return "\(Int((remaining / 60).rounded(.up))) min left"
-    }
-
-    /// "0:45"
+    /// "14:55": the time left, rounded up to whole seconds.
     public static func countdown(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded(.up)))
-        return String(format: "%d:%02d", total / 60, total % 60)
+        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 
-    /// nil for `.backingUp` (the row shows the progress line instead).
-    public static func line(phase: PendingPhase, kind: String, remaining: TimeInterval) -> String? {
-        let what: String
+    /// "Waiting for iPhone…"; nil for `.backingUp` (the row shows the progress line instead).
+    public static func status(phase: PendingPhase, kind: String) -> String? {
         switch phase {
         case .backingUp: return nil
-        case .waitingForDevice: what = "waiting for \(kind)"
-        case .waitingForTrust: what = "tap Trust on \(kind)"
-        case .waitingForPasscode: what = "enter passcode on \(kind)"
-        case .retrying(let seconds): what = "retrying in \(countdown(seconds))"
+        case .waitingForDevice: return "Waiting for \(kind)…"
+        case .waitingForTrust: return "Tap Trust on \(kind)"
+        case .waitingForPasscode: return "Enter passcode on \(kind)…"
+        case .retrying: return "Retrying…"
         }
-        return "Backup pending: \(what) · \(minutesLeft(remaining))"
+    }
+
+    /// Whether the user has to do something (the status is shown in orange).
+    public static func needsUser(_ phase: PendingPhase) -> Bool {
+        phase == .waitingForPasscode || phase == .waitingForTrust
     }
 
     public static func tooltip(kind: String, deadline: Date, calendar: Calendar = .current) -> String {

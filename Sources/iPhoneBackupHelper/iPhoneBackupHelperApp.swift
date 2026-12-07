@@ -58,9 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if WindowCoordinator.shared.mode == .windows {
             menu.addItem(withTitle: "Show Devices", action: #selector(showMain), keyEquivalent: "").target = self
         }
-        let backupItems = AppDelegate.model.map { BackupMenuItems.shared.items(model: $0) } ?? []
-        backupItems.forEach { menu.addItem($0) }
-        if !backupItems.isEmpty { menu.addItem(.separator()) }
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: "").target = self
         return menu
     }
@@ -81,10 +78,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileItem = NSMenuItem(); main.addItem(fileItem)
         let file = NSMenu(title: "File"); fileItem.submenu = file
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        // Backup: Cancel Pending Backup / Stop Backup (the only place in Windows mode besides the Dock menu).
-        let backupItem = NSMenuItem(); main.addItem(backupItem)
-        let backup = NSMenu(title: "Backup"); backupItem.submenu = backup
-        backup.delegate = BackupMenuItems.shared
         let editItem = NSMenuItem(); main.addItem(editItem)
         let edit = NSMenu(title: "Edit"); editItem.submenu = edit
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")

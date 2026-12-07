@@ -20,7 +20,10 @@ struct DeviceRowView: View {
     var fullDiskAccessDenied = false
     @Environment(\.colorScheme) private var colorScheme
     let onBackUp: () -> Void
-    let onCancel: () -> Void
+    /// Cancel on the pending line (also stops its running attempt).
+    let onCancelPending: () -> Void
+    /// Stops a running backup, or takes a queued one out of the queue.
+    let onStop: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -61,11 +64,11 @@ struct DeviceRowView: View {
                 backupProgress(job)
             } else if let queuePosition {
                 HStack {
-                    Label(queuePosition == 1 ? "Queued (next)" : "Queued (\(queuePosition))", systemImage: "hourglass")
+                    Text(queuePosition == 1 ? "Queued (next)" : "Queued (\(queuePosition))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Cancel", action: onCancel)
+                    LinkButton(title: "Cancel", accessibilityLabel: "Cancel queued backup", action: onStop)
                 }
             } else {
                 if let result, result.isProblem, didntBackUp == nil {
@@ -73,6 +76,8 @@ struct DeviceRowView: View {
                         .font(.caption)
                         .foregroundStyle(Color.orange)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if result?.kind == .cancelled, didntBackUp == nil {
+                    oneLine("Backup stopped").foregroundStyle(Color.secondary)
                 }
                 // Schedule on the left, Back up now on the right: one balanced row. The button is always
                 // enabled: on a device that is not ready the click becomes a pending backup.
@@ -93,20 +98,27 @@ struct DeviceRowView: View {
         }
     }
 
-    /// "Backup pending: …" in place of the Next line; no button (Cancel Pending Backup is in the
-    /// menu-bar icon's right-click menu and the Dock / Backup menu). Ticks every second for the countdown.
+    /// Status text, countdown of the 15-minute window and an inline Cancel, in place of the Next line.
+    /// Ticks every second.
     private func pendingLine(_ pending: PendingBackup) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let phase = pending.phase(
                 now: context.date, reachable: device.isReachable, needsTrust: device.issue == .needsTrust,
                 jobRunning: job != nil, passcodeWaiting: job?.phase == .waitingForPasscode)
-            let text = PendingBackupText.line(phase: phase, kind: kind, remaining: pending.remaining(now: context.date))
-            Label {
-                oneLine(text ?? "Backing up…", help: PendingBackupText.tooltip(kind: kind, deadline: pending.deadline))
-            } icon: {
-                Image(systemName: "hourglass").font(.caption)
+            HStack(spacing: 8) {
+                oneLine(
+                    PendingBackupText.status(phase: phase, kind: kind) ?? "Backing up…",
+                    help: PendingBackupText.tooltip(kind: kind, deadline: pending.deadline))
+                    .foregroundStyle(PendingBackupText.needsUser(phase) ? Color.orange : Color.secondary)
+                Spacer(minLength: 4)
+                Text(PendingBackupText.countdown(pending.remaining(now: context.date)))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                LinkButton(title: "Cancel", accessibilityLabel: "Cancel pending backup", action: onCancelPending)
             }
-            .foregroundStyle(phase == .waitingForPasscode || phase == .waitingForTrust ? Color.orange : Color.secondary)
         }
     }
 
@@ -140,12 +152,22 @@ struct DeviceRowView: View {
     @ViewBuilder
     private func backupProgress(_ job: BackupJob) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let fraction = job.fraction {
-                ProgressView(value: fraction)
-            } else {
-                ProgressView().progressViewStyle(.linear)
+            HStack(spacing: 6) {
+                if let fraction = job.fraction {
+                    ProgressView(value: fraction)
+                } else {
+                    ProgressView().progressViewStyle(.linear)
+                }
+                Button(action: onStop) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Stop backup")
+                .accessibilityLabel("Stop backup")
             }
-            // Stop Backup is in the menu-bar icon's right-click menu and the Dock / Backup menu.
             oneLine(progressText(job))
                 .foregroundStyle(job.phase == .waitingForPasscode ? Color.orange : Color.secondary)
         }
@@ -254,5 +276,25 @@ struct DeviceRowView: View {
         case ..<88: return "battery.75"
         default: return "battery.100"
         }
+    }
+}
+
+/// Borderless, underlined text button in the normal label colour (inline "Cancel").
+struct LinkButton: View {
+    let title: String
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption)
+                .underline()
+                .foregroundStyle(.primary)
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
     }
 }

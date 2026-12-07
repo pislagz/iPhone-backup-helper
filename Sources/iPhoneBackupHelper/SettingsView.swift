@@ -108,8 +108,8 @@ private struct GeneralSettingsView: View {
                 Text(HiddenIconNotice.windowsModeFootnote)
                     .font(.caption).foregroundStyle(.secondary)
                 Text(store.general.appMode == .menuBar
-                    ? "Click the menu-bar icon for the device list; right-click it for Settings, Quit and Cancel/Stop Backup. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
-                    : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Settings › General › Quit, ⌘Q or the Dock menu. Cancel Pending Backup / Stop Backup are in the Backup menu and the Dock menu.")
+                    ? "Click the menu-bar icon for the device list; right-click it for Settings and Quit. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
+                    : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Settings › General › Quit, ⌘Q or the Dock menu.")
                     .font(.caption).foregroundStyle(.secondary)
                 // Windows mode always has a Dock icon: show the switch as on and locked; the stored
                 // menu-bar preference (off by default) is kept for when the user switches back.

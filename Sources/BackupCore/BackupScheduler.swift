@@ -128,9 +128,12 @@ public final class BackupScheduler: ObservableObject {
         evaluate()
     }
 
-    /// Ends a pending backup without a message. A backup that is already running is left alone.
+    /// Ends a pending backup without a message; an attempt of it that is running (waiting for the
+    /// passcode) is cancelled too.
     public func cancelPending(udid: String) {
+        let attempting = tracker.entries[udid] != nil && (controller.isRunning(udid) || controller.isQueued(udid))
         tracker.cancel(udid: udid)
+        if attempting { controller.cancel(udid: udid) }
         evaluate()
     }
 
