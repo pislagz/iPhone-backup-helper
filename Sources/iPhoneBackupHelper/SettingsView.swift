@@ -39,7 +39,7 @@ struct SettingsView: View {
         } detail: {
             switch selection ?? .general {
             case .general:
-                GeneralSettingsView(store: store, monitor: monitor)
+                GeneralSettingsView(store: store, monitor: monitor, backups: model.backups)
             case .device(let udid):
                 if let device = monitor.devices.first(where: { $0.udid == udid }) {
                     DeviceSettingsView(
@@ -51,6 +51,7 @@ struct SettingsView: View {
                             if monitor.forget(udid: udid) {
                                 store.forget(udid)
                                 model.backups.forgetHistory(udid: udid)
+                                model.scheduler.forgetPending(udid: udid)
                                 selection = .general
                             }
                         })
@@ -68,6 +69,7 @@ struct SettingsView: View {
 private struct GeneralSettingsView: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var monitor: DeviceMonitor
+    @ObservedObject var backups: BackupController
     @State private var showAdvanced = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -106,8 +108,8 @@ private struct GeneralSettingsView: View {
                 Text(HiddenIconNotice.windowsModeFootnote)
                     .font(.caption).foregroundStyle(.secondary)
                 Text(store.general.appMode == .menuBar
-                    ? "Click the menu-bar icon for the device list; right-click it for Settings and Quit. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
-                    : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Quit or ⌘Q.")
+                    ? "Click the menu-bar icon for the device list; right-click it for Settings, Quit and Cancel/Stop Backup. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
+                    : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Settings › General › Quit, ⌘Q or the Dock menu. Cancel Pending Backup / Stop Backup are in the Backup menu and the Dock menu.")
                     .font(.caption).foregroundStyle(.secondary)
                 // Windows mode always has a Dock icon: show the switch as on and locked; the stored
                 // menu-bar preference (off by default) is kept for when the user switches back.
@@ -151,6 +153,12 @@ private struct GeneralSettingsView: View {
                 }
                 .buttonStyle(.plain)
                 if showAdvanced { AdvancedInfoView() }
+            }
+            Section {
+                Button("Quit iPhone Backup Helper") { NSApplication.shared.terminate(nil) }
+                    .help(backups.isBusy ? "A backup is running: it will be cancelled cleanly first." : "Quit")
+                Text("Stops the app and its schedules. A running backup is cancelled cleanly first (partial files removed), which can take a few seconds.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -319,9 +327,16 @@ private struct AdvancedInfoView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Uninstall").font(.headline)
+            Text("Log").font(.headline)
+            HStack {
+                Button("Show Log") { LogViewer.reveal() }
+                Text("Reveals the log file in Finder (~/Library/Logs/iPhoneBackupHelper/). It contains no passwords.")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            Text("Uninstall").font(.headline).padding(.top, 4)
             VStack(alignment: .leading, spacing: 4) {
-                Text("1. Quit the app: right-click the menu-bar icon › Quit iPhone Backup Helper (⌘Q in Windows mode).")
+                Text("1. Quit the app: Settings › General › Quit iPhone Backup Helper (or right-click the menu-bar icon › Quit; ⌘Q in Windows mode).")
                 Text("2. Remove it from Login Items: System Settings › General › Login Items (or turn off “Launch at login” above before quitting).")
                 Text("3. Delete “iPhone Backup Helper.app” from /Applications.")
                 Text("4. Optional, delete its settings and logs:")

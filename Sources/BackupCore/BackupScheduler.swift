@@ -17,6 +17,10 @@ public final class BackupScheduler: ObservableObject {
     @Published public private(set) var blocks: [String: RuleEngine.BlockReason] = [:]
     /// Counts passes of `evaluate()`; lets the status text refresh with the clock.
     @Published public private(set) var evaluations = 0
+    /// Manual backups waiting for their device (see `PendingBackupTracker`), per device.
+    @Published public private(set) var pending: [String: PendingBackup] = [:]
+    /// "Didn't back up: …" after a pending backup ran out; cleared by the next success or click.
+    @Published public private(set) var didntBackUp: [String: String] = [:]
 
     private let controller: BackupController
     private let devices: () -> [DeviceState]
@@ -26,10 +30,12 @@ public final class BackupScheduler: ObservableObject {
     private let clock: () -> Date
     private let calendar: () -> Calendar
     private let awakeKeeper: WindowAwakeKeeper?
+    private let pendingAwakeKeeper: WindowAwakeKeeper?
     private let keepAwakeEnabled: () -> Bool
     private let tickInterval: TimeInterval
     private var loop: Task<Void, Never>?
     private var holdUntil: Date?
+    private var tracker = PendingBackupTracker()
 
     private static let log = AppLog.shared.logger(category: "scheduler")
 
@@ -42,10 +48,12 @@ public final class BackupScheduler: ObservableObject {
         clock: @escaping () -> Date = { Date() },
         calendar: @escaping () -> Calendar = { Calendar.current },
         awakeKeeper: WindowAwakeKeeper? = nil,
+        pendingAwakeKeeper: WindowAwakeKeeper? = nil,
         keepAwakeEnabled: @escaping () -> Bool = { true },
         tickInterval: TimeInterval = 30
     ) {
         self.awakeKeeper = awakeKeeper
+        self.pendingAwakeKeeper = pendingAwakeKeeper
         self.keepAwakeEnabled = keepAwakeEnabled
         self.controller = controller
         self.devices = devices
@@ -63,7 +71,9 @@ public final class BackupScheduler: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 self.evaluate()
-                try? await Task.sleep(nanoseconds: UInt64(self.tickInterval * 1_000_000_000))
+                // A pending manual backup retries every minute: look more often than the normal tick.
+                let interval = self.pending.isEmpty ? self.tickInterval : min(self.tickInterval, 5)
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             }
         }
     }
@@ -72,6 +82,7 @@ public final class BackupScheduler: ObservableObject {
         loop?.cancel()
         loop = nil
         awakeKeeper?.update(shouldHold: false)
+        pendingAwakeKeeper?.update(shouldHold: false)
     }
 
     public func isOverdue(_ udid: String) -> Bool { overdue[udid] != nil }
@@ -105,6 +116,80 @@ public final class BackupScheduler: ObservableObject {
         return clock() < holdUntil
     }
 
+    // MARK: - Pending manual backup
+
+    /// "Back up now". Starts the backup when the device is reachable; otherwise (or when the attempt
+    /// fails) the click becomes a pending backup that lasts 15 minutes (see `PendingBackupTracker`).
+    public func backUpNow(udid: String) {
+        guard !controller.isRunning(udid), !controller.isQueued(udid) else { return }
+        let device = devices().first { $0.udid == udid }
+        tracker.begin(udid: udid, kind: (device?.isTablet ?? false) ? "iPad" : "iPhone", now: clock())
+        Self.log(.info, "manual backup requested for \(udid.prefix(8)); pending for 15 min")
+        evaluate()
+    }
+
+    /// Ends a pending backup without a message. A backup that is already running is left alone.
+    public func cancelPending(udid: String) {
+        tracker.cancel(udid: udid)
+        evaluate()
+    }
+
+    /// Stops a running (or queued) backup; a pending backup behind it ends too.
+    public func stopBackup(udid: String) {
+        tracker.cancel(udid: udid)
+        controller.cancel(udid: udid)
+        evaluate()
+    }
+
+    public func forgetPending(udid: String) {
+        tracker.forget(udid: udid)
+        evaluate()
+    }
+
+    /// Starts attempts, follows their outcome and ends pending backups (success, time out). Runs first
+    /// in every `evaluate()`; a device with a pending backup gets no scheduled start in the same pass
+    /// (so only one backup runs), see the check after the rule decision.
+    private func reconcilePending(devices: [DeviceState], now: Date) {
+        for udid in tracker.entries.keys.sorted() {
+            guard let entry = tracker.entries[udid] else { continue }
+            let device = devices.first { $0.udid == udid }
+            // A success after the click ends it, whichever path made the backup.
+            if let ours = controller.lastSuccess(for: udid), ours >= entry.startedAt {
+                tracker.succeeded(udid: udid)
+                continue
+            }
+            if controller.isRunning(udid) || controller.isQueued(udid) {
+                tracker.attemptStarted(udid: udid) // also adopts a backup the scheduler started
+                continue
+            }
+            if entry.attemptInFlight {
+                let ended = controller.results[udid]?.kind
+                switch ended {
+                case .success?: tracker.succeeded(udid: udid)
+                case .cancelled?: tracker.cancel(udid: udid) // the user stopped it
+                case let ended?:
+                    if let failure = PendingFailure(ended) {
+                        tracker.attemptFailed(udid: udid, failure: failure, now: now)
+                        Self.log(.info, "pending backup of \(udid.prefix(8)): attempt failed, retry in 1 min")
+                    } else {
+                        tracker.attemptInterrupted(udid: udid)
+                    }
+                case nil: tracker.attemptInterrupted(udid: udid)
+                }
+                continue // the next attempt waits for the next pass (a failure has its pause anyway)
+            }
+            if let device { tracker.observe(udid: udid, needsTrust: device.isReachable && device.issue == .needsTrust) }
+            if tracker.shouldAttempt(udid: udid, now: now, reachable: device?.isReachable ?? false),
+               let device, controller.refusal(for: device) == nil, controller.start(device, automatic: false) {
+                tracker.attemptStarted(udid: udid)
+                Self.log(.info, "pending backup of \(udid.prefix(8)): attempt started")
+            }
+        }
+        let expired = tracker.expire(now: now)
+        for udid in expired { Self.log(.info, "pending backup of \(udid.prefix(8)) timed out: \(tracker.messages[udid]?.text ?? "")") }
+        tracker.clearMessages { [controller] in controller.lastSuccess(for: $0) }
+    }
+
     /// One pass over all devices. Safe to call as often as you like.
     public func evaluate() {
         let now = clock()
@@ -117,7 +202,10 @@ public final class BackupScheduler: ObservableObject {
         var updatedBlocks: [String: RuleEngine.BlockReason] = [:]
         var windowOpen = false
 
-        for device in devices() {
+        let deviceList = devices()
+        reconcilePending(devices: deviceList, now: now)
+
+        for device in deviceList {
             let udid = device.udid
             let deviceSettings = settings(udid)
 
@@ -155,7 +243,9 @@ public final class BackupScheduler: ObservableObject {
                 updated[udid] = decision
                 continue
             }
-            if held {
+            if tracker.entries[udid] != nil {
+                updated[udid] = .skip("Backup pending") // the pending backup covers this one
+            } else if held {
                 updated[udid] = .wait("Waiting: checking devices after wake-up")
             } else if let refusal = controller.refusal(for: device) {
                 updated[udid] = .wait(refusal)
@@ -171,7 +261,12 @@ public final class BackupScheduler: ObservableObject {
         if updatedOverdue != overdue { overdue = updatedOverdue }
         if updatedDay != dayStatus { dayStatus = updatedDay }
         if updatedBlocks != blocks { blocks = updatedBlocks }
+        if tracker.entries != pending { pending = tracker.entries }
+        let messages = tracker.messages.mapValues(\.text)
+        if messages != didntBackUp { didntBackUp = messages }
         evaluations &+= 1
+        // A pending manual backup keeps the Mac awake (the user asked for it, so no AC-power condition).
+        pendingAwakeKeeper?.update(shouldHold: !tracker.isEmpty && keepAwakeEnabled())
         awakeKeeper?.update(shouldHold: windowOpen && keepAwakeEnabled() && mac.onACPower == true)
     }
 

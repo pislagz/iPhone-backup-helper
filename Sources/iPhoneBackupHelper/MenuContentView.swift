@@ -17,13 +17,6 @@ struct MenuContentView: View {
             Text("iPhone Backup Helper")
                 .font(.headline)
 
-            if let summary = statusCenter.snapshot.summary {
-                Text(summary)
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(statusCenter.snapshot.icon == .attention ? Color.orange : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if !monitor.usbmuxAvailable {
                 Banner(
                     symbol: "exclamationmark.triangle.fill",
@@ -46,25 +39,32 @@ struct MenuContentView: View {
                         job: backups.jobs[device.udid],
                         result: backups.results[device.udid],
                         queuePosition: backups.queuePosition(device.udid),
-                        canStart: backups.canStart(device),
+                        pending: scheduler.pending[device.udid],
+                        didntBackUp: scheduler.didntBackUp[device.udid],
                         scheduleText: scheduler.statusText(for: device.udid),
                         overdue: scheduler.overdue[device.udid],
                         status: statusCenter.inputs[device.udid],
                         fullDiskAccessDenied: statusCenter.fullDiskAccessDenied,
-                        onBackUp: { backups.start(device) },
+                        onBackUp: { scheduler.backUpNow(udid: device.udid) },
                         onCancel: { backups.cancel(udid: device.udid) })
                     if device.id != monitor.devices.last?.id { Divider() }
                 }
             }
 
             Divider()
-            HStack {
-                Button("Settings…") { openSettings() }
-                Button("Show Log") { LogViewer.reveal() }
-                Spacer()
-                Button("Quit") { NSApplication.shared.terminate(nil) }
-                    .keyboardShortcut("q")
-                    .help(backups.isBusy ? "A backup is running: it will be cancelled cleanly first." : "Quit")
+            // Bottom bar: the summary on the left (one line), Open Settings… on the right.
+            HStack(spacing: 8) {
+                if let summary = statusCenter.snapshot.summary {
+                    Text(summary)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(statusCenter.snapshot.icon == .attention ? Color.orange : Color.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(summary)
+                }
+                Spacer(minLength: 8)
+                Button("Open Settings…") { openSettings() }
+                    .fixedSize()
             }
         }
         .padding(12)

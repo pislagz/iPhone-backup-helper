@@ -35,6 +35,7 @@ public final class MenuBarStatusCenter: ObservableObject {
             scheduler.$decisions.map { _ in }.eraseToAnyPublisher(),
             scheduler.$overdue.map { _ in }.eraseToAnyPublisher(),
             scheduler.$dayStatus.map { _ in }.eraseToAnyPublisher(),
+            scheduler.$pending.map { _ in }.eraseToAnyPublisher(),
             scheduler.$blocks.map { _ in }.eraseToAnyPublisher(),
             scheduler.$evaluations.map { _ in }.eraseToAnyPublisher(),
             settings.$devices.map { _ in }.eraseToAnyPublisher(),
@@ -66,7 +67,8 @@ public final class MenuBarStatusCenter: ObservableObject {
                 reachable: device.isReachable, issue: device.issue, job: backups.jobs[device.udid],
                 overdue: scheduler.overdue[device.udid], day: scheduler.dayStatus[device.udid],
                 block: scheduler.blocks[device.udid], waitReason: scheduler.decisions[device.udid]?.reason,
-                result: backups.results[device.udid], lastBackup: last, isTablet: device.isTablet)
+                result: backups.results[device.udid], lastBackup: last, isTablet: device.isTablet,
+                pending: scheduler.pending[device.udid] != nil)
         }
         let new = MenuBarStatus.make(
             devices: inputs, fullDiskAccessDenied: monitor.diskAccess == .denied, now: now)

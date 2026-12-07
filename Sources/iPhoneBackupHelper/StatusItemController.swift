@@ -4,7 +4,7 @@ import Combine
 import SwiftUI
 
 /// The menu-bar icon (Menu bar mode). Left click: popover with the device list. Right click or
-/// ctrl-click: small menu with Settings… and Quit. SwiftUI's MenuBarExtra can't tell the clicks apart.
+/// ctrl-click: small menu with Settings… and Quit (plus Cancel Pending Backup / Stop Backup when there is one). SwiftUI's MenuBarExtra can't tell the clicks apart.
 @MainActor
 final class StatusItemController: NSObject, NSPopoverDelegate {
     private let statusItem: NSStatusItem
@@ -276,6 +276,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     private func showMenu() {
         let menu = NSMenu()
+        let backupItems = BackupMenuItems.shared.items(model: model)
+        backupItems.forEach { menu.addItem($0) }
+        if !backupItems.isEmpty { menu.addItem(.separator()) }
         let settings = NSMenuItem(title: "Settings…", action: #selector(settingsChosen), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)

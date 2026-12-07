@@ -8,13 +8,16 @@ import Foundation
 public final class WindowAwakeKeeper {
     private let blocker: SleepBlocking
     private let log: BackupLogger
+    private let reason: String
     public private(set) var isHolding = false
 
     public init(
         blocker: SleepBlocking = IOKitSleepBlocker(),
+        reason: String = "iPhone backup window is open",
         log: @escaping BackupLogger = AppLog.shared.logger(category: "awake")
     ) {
         self.blocker = blocker
+        self.reason = reason
         self.log = log
     }
 
@@ -23,8 +26,8 @@ public final class WindowAwakeKeeper {
         guard shouldHold != isHolding else { return }
         isHolding = shouldHold
         if shouldHold {
-            blocker.begin(reason: "iPhone backup window is open")
-            log(.info, "keeping the Mac awake: a backup window is open and the Mac is on power (assertion taken)")
+            blocker.begin(reason: reason)
+            log(.info, "keeping the Mac awake: \(reason) (assertion taken)")
         } else {
             blocker.end()
             log(.info, "no longer keeping the Mac awake (assertion released)")

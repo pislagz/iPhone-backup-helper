@@ -36,12 +36,14 @@ public struct DeviceStatusInput: Equatable, Sendable {
     public var result: BackupResult?
     public var lastBackup: Date?
     public var isTablet: Bool
+    /// A manual backup is pending (waiting for this device); it counts like automatic backups for Trust.
+    public var pending: Bool
 
     public init(
         udid: String, name: String, automatic: Bool = false, reachable: Bool = true,
         issue: DeviceIssue? = nil, job: BackupJob? = nil, overdue: OverdueStatus? = nil,
         day: DayStatus? = nil, block: RuleEngine.BlockReason? = nil, waitReason: String? = nil,
-        result: BackupResult? = nil, lastBackup: Date? = nil, isTablet: Bool = false
+        result: BackupResult? = nil, lastBackup: Date? = nil, isTablet: Bool = false, pending: Bool = false
     ) {
         self.udid = udid
         self.name = name
@@ -56,10 +58,11 @@ public struct DeviceStatusInput: Equatable, Sendable {
         self.result = result
         self.lastBackup = lastBackup
         self.isTablet = isTablet
+        self.pending = pending
     }
 
     var isWaitingForPasscode: Bool { job?.phase == .waitingForPasscode }
-    var isWaitingForTrust: Bool { automatic && reachable && issue == .needsTrust && job == nil }
+    var isWaitingForTrust: Bool { (automatic || pending) && reachable && issue == .needsTrust && job == nil }
     var needsDiskSpace: Bool { job == nil && result?.kind == .diskFull }
     var isBackingUp: Bool { job != nil && !isWaitingForPasscode }
     /// Trust is needed to back up (also for a manual "Back up now", so no `automatic` requirement).
