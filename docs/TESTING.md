@@ -7,7 +7,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - A Mac on macOS 13 or later (ideally also one on the newest macOS). An iPhone on a current iOS, and if you can, a second device (an older iPhone or an iPad) for the queue test.
 - Install the CI artifact as in the README (right-click → Open, Full Disk Access, restart the app). After launch the Settings window opens (Menu bar mode); the menu-bar icon may be hidden by the notch.
 - Pair the iPhone with this Mac (tap "Trust" on the phone). For Wi-Fi: Finder → select the iPhone → "Show this iPhone when on Wi-Fi" → Apply.
-- Have a way to see the log: menu → Show Log (`~/Library/Logs/iPhoneBackupHelper/iPhoneBackupHelper.log`).
+- Have a way to see the log: Settings › General › Advanced › Show Log (`~/Library/Logs/iPhoneBackupHelper/iPhoneBackupHelper.log`).
 - Know where backups go: `~/Library/Application Support/MobileSync/Backup/<UDID>/`.
 - Delete or move away any old backup of the test phone if you want to see a first (full) backup too. Never test destructive steps on the only copy of a backup you need.
 
@@ -20,7 +20,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] Automatic backups off for the device (connected): glyph at full brightness like any other (the glyph dims only when not connected); ✓ still there after a manual Back up now. Not connected + automatic off: glyph dimmed, badge bright.
 - [ ] Back up now with a locked phone / before Trust: padlock on the row (also with automatic off); during the transfer: blinking dot only on that device's row (other rows stay still); hover "Backing up 42%".
 - [ ] Overdue device or disk full / missing Full Disk Access: orange "!" on the row (the only coloured badge; the menu-bar icon stays black/white). No ✓✓ ever in the list. Check light and dark mode, and an iPad if available.
-- [ ] Popover layout: model line ends "· Encrypted" / "· Not encrypted" (no padlock icon in the row); "Next: …" and **Back up now** sit on the same line; no status line wraps (long ones truncate with …, full text on hover); no blue focus ring on Settings… when the popover opens.
+- [ ] Popover layout: model line ends "· Encrypted" / "· Not encrypted" (no padlock icon in the row); "Next: …" and **Back up now** sit on the same line; no status line wraps (long ones truncate with …, full text on hover); no blue focus ring on a button when the popover opens. Bottom bar: summary text left (one line, truncates with a tooltip), **Open Settings…** right; with no summary only the button, right-aligned; no Settings…/Show Log/Quit buttons any more; the title is alone at the top.
 - [ ] Locked phone: the row says the status can't be read but a backup can still start (see section 9). Untrusted Mac (Reset Location & Privacy on the phone): "Tap Trust …", and after tapping Trust it recovers without restarting the app.
 - [ ] Wi-Fi: with the cable unplugged and "Show this iPhone when on Wi-Fi" on, the phone shows the Wi-Fi icon (it may need to be charging or awake). With Wi-Fi sync off in Finder the row says so.
 - [ ] Without Full Disk Access the menu shows the banner and the button opens the right Privacy pane.
@@ -66,7 +66,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] **Disconnect mid-backup**: pull the cable during the transfer (or, for Wi-Fi, turn Wi-Fi off on the phone). Within about 15 s the row says "The iPhone was disconnected during the backup", the sync lock on the phone is released, no `*.ibh-part` files remain, Finder still shows the previous backup. Plug in again: the scheduler retries after the retry interval (inside the window), or "Back up now" works at once.
 - [ ] **Sleep mid-backup**: start a backup and close the lid / `pmset sleepnow`. On wake: the backup is reported as interrupted ("the Mac went to sleep"), no error notification, and within about 20 s of wake a due backup starts again by itself. While a backup is running and the Mac is idle, the Mac does not go to sleep by itself.
 - [ ] **Device unplugged during sleep**: start a backup, sleep the Mac, unplug the phone, wake: no backup is attempted against the missing phone and no retry delay appears; plug it in again and the backup starts right away.
-- [ ] **Quit mid-backup**: menu → Quit (and also ⌘Q, and a logout/restart as a second check). The app stops the backup first (the quit may take up to ~25 s), the phone's sync indicator disappears, no `*.ibh-part` files remain, and Finder still shows the previous backup. Reopen the app: the interrupted run is not counted as a success or a failure.
+- [ ] **Quit mid-backup**: right-click menu or Settings › General › Quit (and also ⌘Q, and a logout/restart as a second check). The app stops the backup first (the quit may take up to ~25 s), the phone's sync indicator disappears, no `*.ibh-part` files remain, and Finder still shows the previous backup. Reopen the app: the interrupted run is not counted as a success or a failure.
 - [ ] **Finder syncing at the same time**: start a backup in Finder, then "Back up now" here: the row says "Device busy (Finder or another app is syncing)", Finder's backup is **not** disturbed. The reverse (Finder started while we run) must not corrupt anything either. Later the scheduler retries.
 - [ ] **Disk full**: make the Mac's free space small (e.g. fill a disk image's worth, or test with a small volume). The app refuses to start under about 200 MB free with "the Mac's disk is full"; with less space than the backup needs the device stops with the same message. No partial files remain, the old backup is untouched.
 - [ ] **Forget device**: unplugged device → Settings → Forget: its row and settings disappear, its backup folder is untouched. Plug it in again: it comes back with default settings (automatic backups off).
@@ -74,10 +74,10 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 ## 7. Launch at login and settings
 
 - [ ] **Menu bar mode (default)**: launch the app from Finder: only the Settings window opens (never the device-list window), with a Dock icon. Close it: Dock icon disappears, **the app keeps running** (menu-bar icon still there; check Activity Monitor). Double-click the app again: Settings comes back, still no device window.
-- [ ] **Left click** on the menu-bar icon: popover with the device list. Click elsewhere: it closes. Its Settings… button opens Settings and closes the popover.
-- [ ] **Right click** (and ctrl-click) on the icon: menu with "Settings…", a separator and "Quit iPhone Backup Helper". Settings… opens Settings; Quit quits (during a backup: the backup is cancelled cleanly first, as before).
-- [ ] The log (Show Log) has `menu bar status item created (button has window: true)`. If the icon is hidden by the notch it may say false: report it with the macOS version.
-- [ ] **Windows mode**: Settings → General → App mode → "Windows (no menu-bar icon)". The menu-bar icon disappears at once, the Dock icon stays, Settings stays open. Click the Dock icon: the device window opens (Back up now, Settings…, Show Log, Quit). Close all windows: the app keeps running (Dock icon stays); Dock click brings the window back. ⌘Q and the Dock menu's Quit both quit.
+- [ ] **Left click** on the menu-bar icon: popover with the device list. Click elsewhere: it closes. Its **Open Settings…** button opens Settings and closes the popover.
+- [ ] **Right click** (and ctrl-click) on the icon: menu with "Settings…", a separator and "Quit iPhone Backup Helper" (no Show Log; "Cancel Pending Backup" / "Stop Backup" appear above Settings… only when relevant, see section 11). Settings… opens Settings; Quit quits (during a backup: the backup is cancelled cleanly first, as before).
+- [ ] The log (Settings › General › Advanced › Show Log) has `menu bar status item created (button has window: true)`. If the icon is hidden by the notch it may say false: report it with the macOS version.
+- [ ] **Windows mode**: Settings → General → App mode → "Windows (no menu-bar icon)". The menu-bar icon disappears at once, the Dock icon stays, Settings stays open. Click the Dock icon: the device window opens (device list with the bottom bar; **Open Settings…**). Close all windows: the app keeps running (Dock icon stays); Dock click brings the window back. ⌘Q, the Dock menu's Quit and Settings › General › Quit all quit.
 - [ ] Switch back to "Menu bar (default)" with the device window open: it closes, the icon appears at once, Settings stays open. Quit and relaunch: the chosen mode persists.
 - [ ] In Windows mode, launch again from Finder: the device window opens (not Settings).
 - [ ] Minimise a window, double-click the app: it is restored. Resize works, the content scrolls when small.
@@ -120,7 +120,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 ## Reporting
 
-For every failed item: macOS and iOS versions, USB or Wi-Fi, encrypted or not, the relevant part of the log (menu → Show Log; it contains no passwords and shortens UDIDs), and what the menu said.
+For every failed item: macOS and iOS versions, USB or Wi-Fi, encrypted or not, the relevant part of the log (Settings › General › Advanced › Show Log; it contains no passwords and shortens UDIDs), and what the menu said.
 
 ## 10. Menu-bar icon states, one-line popover, tooltip, summary, progress (issue #2)
 
@@ -162,3 +162,21 @@ Priority everywhere (icon, summary line): Passcode (or Trust) › Backing up ›
 
 **Progress**
 - [ ] Row while transferring: "37%" for the first ~30 s, then "42% · about 6 min left"; the estimate counts down smoothly (no jumps of minutes), rounded to whole minutes, "less than a minute left" at the end.
+
+## 11. Pending manual backup, Cancel / Stop, bottom bar
+
+- [ ] **Never greyed out.** Unplug the iPhone (turn Wi-Fi sync off, or let it sleep): its row still shows an enabled **Back up now** on the "Next:" line (also with automatic backups off: "Automatic backups off" + button). Same in the Windows-mode device window.
+- [ ] **Reachable click.** Connected, trusted phone: click Back up now: the backup starts as before; the "Next:" line becomes the progress line ("Backing up 42% · about 6 min left", truncates with a tooltip), with no Cancel button in the row.
+- [ ] **Pending, not connected.** Unplugged: click. The line becomes `⏳ Backup pending: waiting for iPhone · 15 min left` (hourglass symbol, no button). "N min left" drops once a minute (rounded up; "<1 min left" in the last minute). Hover the line: "Will back up as soon as this iPhone connects (until HH:mm)." The row badge has no "!" and the menu-bar icon shows no error.
+- [ ] **Starts on connect (USB).** While pending, plug in by USB (phone unlocked): the backup starts within a few seconds. The padlock and the one-line popover ("Enter the passcode on … to start the backup") behave as for a scheduled backup; after the passcode the line shows the progress. When it finishes: normal "Next:" line, ✓ on the row, no "Didn't back up" line.
+- [ ] **Starts on connect (Wi-Fi).** Same, but the connection becomes available over Wi-Fi (unplugged phone, charging, Wi-Fi sync on).
+- [ ] **Passcode not entered.** Click with the phone connected and locked; don't enter the passcode. The line reads `enter passcode on iPhone · N min left`; after the passcode wait (Settings › device › "Wait for the passcode"; set it to 1 min for the test) it fails and the line reads `retrying in 0:45 · N min left` (the seconds tick down; the retry comes **1 minute** after the failure, not 3). Enter the passcode on a later attempt: the backup runs and the pending state ends.
+- [ ] **Timeout, never connected.** Click on an unplugged phone and wait 15 minutes: the pending line goes, the normal "Next:" line returns, and a grey line shows `Didn't back up: iPhone wasn't connected`. No notification, no "!" badge, the menu-bar icon doesn't call the device overdue because of it. The line clears at the next successful backup or the next Back up now click.
+- [ ] **Timeout, connected but failed.** Same with the phone connected and the passcode never entered: `Didn't back up: passcode not entered`.
+- [ ] **Awake.** During the pending 15 minutes `pmset -g assertions` lists "iPhone backup pending" (PreventUserIdleSystemSleep); it is gone after success, cancel and timeout. The Mac does not idle-sleep meanwhile (Settings › General "Keep the Mac awake during backup windows" must be on; on battery power the assertion is still taken).
+- [ ] **Overlap with the schedule.** Set a window that opens in a few minutes, click Back up now on an unplugged phone, plug it in after the window opened: exactly one backup runs (check the log: one "attempt started"/"started" for the device) and afterwards neither a second scheduled run nor a pending line remains.
+- [ ] **Cancel Pending Backup.** While pending: right-click the menu-bar icon: "Cancel Pending Backup" is above "Settings…". Choose it: the row returns to the idle line at once, with no failure message; plugging in the phone now doesn't start a backup. With two devices pending the items read "Cancel Pending Backup – <name>" (one each).
+- [ ] **Stop Backup.** During a running backup: right-click: "Stop Backup" (per device with "– <name>" when several run). Choose it: the backup is cancelled cleanly (partial files removed, sync lock released), the row says "Backup cancelled", and no pending state remains. The item is absent when nothing runs; "Cancel Pending Backup" is absent when nothing is pending. There is no "Show Log" entry in this menu.
+- [ ] **Windows mode.** Menu bar: **Backup** menu has the same items (or "No pending or running backups", greyed); the Dock icon's menu shows them above Settings….
+- [ ] **Restart.** Quit and reopen during a pending backup: it is gone (not remembered); no message.
+- [ ] **Settings.** General › bottom: "Quit iPhone Backup Helper" button (tooltip warns when a backup runs; quitting then cancels it cleanly). General › Advanced: "Show Log" button with a one-line description.

@@ -107,3 +107,16 @@ Things I decided myself (everything else follows your list):
 - **Dimming** in the list = not reachable only (pp's correction, 2026-12-07 19:16); 0.5 alpha, the same as the "Not connected" name fade. Automatic off has no effect on the list glyph. The menu-bar icon keeps its own rule (dimmed, no badge, only when every device is off).
 - **Row icon** is a drawn image (26×23 pt) cached per (tablet, badge, dimmed, dark, frame); iPad rows use the iPad glyph. Blink timer: a 0.8 s `TimelineView` only while that device backs up, otherwise 60 s. Unverified on hardware.
 
+
+## Pending manual backup, Cancel/Stop, bottom bar (2026-12-07)
+- **Logic** is `PendingBackupTracker` (pure, injectable `now`) in BackupCore; `BackupScheduler.backUpNow(udid:)` creates the pending entry on every click (a reachable device simply starts right away; a failure then turns into retries), and `evaluate()` drives it. `BackupScheduler.cancelPending` / `stopBackup` are what the menus call.
+- **One backup only:** while a device has a pending entry the scheduler's own start for it is suppressed in that pass; the pending path starts the backup (as a manual one, so battery / AC / disk conditions don't apply, like Back up now today). A success recorded after the click ends pending, whichever path made it. Only our own recorded success counts (not Status.plist dates, which come from the phone's clock).
+- **Keep-awake while pending** uses a second `WindowAwakeKeeper` with the reason "iPhone backup pending". It honours the "Keep the Mac awake during backup windows" setting but **not** the AC-power condition (the user asked for this one, and it lasts at most 15 minutes). Say so if it should also require AC.
+- **Retry timing:** while something is pending the scheduler loop ticks every 5 s (instead of 30 s) so the 1-minute retry is on time.
+- **A user stop of a running backup (Stop Backup, or cancelling a queued one) also ends the pending entry** without a message. A Mac sleep / app quit that interrupts an attempt doesn't count as a failure: the attempt is simply retried.
+- **Trust while pending:** the padlock / Trust popover also appear for a pending manual backup on a device with automatic backups off (a pending click implies the user wants it). The pending line then reads "tap Trust on iPhone".
+- **"Didn't back up" line** is an extra grey line under the existing "Last backup" status line (so the last-backup info stays); while it shows, the orange controller result text for the failed attempt is hidden to avoid saying it twice. Reasons: not connected, Trust not tapped, passcode not entered, device busy, disconnected, disk full, otherwise the engine's text.
+- **Row buttons:** the running-backup Cancel button is gone too (Stop Backup is in the menus). The Cancel button of a *queued* backup stays (no menu entry exists for queued ones).
+- **Main menu:** a "Backup" menu (rebuilt each time it opens) holds the Cancel/Stop items; in menu-bar mode it exists too but is rarely reachable.
+- **"N min left"** = remaining time rounded up, "<1 min left" below 60 s; "retrying in m:ss" rounds up.
+- **Bottom bar / Quit / Show Log:** as specified. The popover's ⌘Q shortcut went with the Quit button (⌘Q still works from the app menu in Windows mode). The Settings Quit button is below Advanced.
