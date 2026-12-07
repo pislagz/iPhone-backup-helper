@@ -14,7 +14,8 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 ## 1. Discovery and display
 
 - [ ] Plug in the iPhone by USB: it appears within a few seconds with name, model, iOS version, battery % (and the bolt when charging), lock icon (encrypted or not), USB icon, "Last backup" time.
-- [ ] Unplug: the row stays, dimmed, "Not reachable (last seen …)".
+- [ ] Unplug: the row stays; only the phone icon and name fade; top right shows grey "Not connected" (hover: "Last seen …"); the line below reads just `Last backup: … · size` on one line.
+- [ ] Popover layout: model line ends "· Encrypted" / "· Not encrypted" (no padlock icon in the row); "Next: …" and **Back up now** sit on the same line; no status line wraps (long ones truncate with …, full text on hover); no blue focus ring on Settings… when the popover opens.
 - [ ] Locked phone: the row says the status can't be read but a backup can still start (see section 9). Untrusted Mac (Reset Location & Privacy on the phone): "Tap Trust …", and after tapping Trust it recovers without restarting the app.
 - [ ] Wi-Fi: with the cable unplugged and "Show this iPhone when on Wi-Fi" on, the phone shows the Wi-Fi icon (it may need to be charging or awake). With Wi-Fi sync off in Finder the row says so.
 - [ ] Without Full Disk Access the menu shows the banner and the button opens the right Privacy pane.
@@ -89,7 +90,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 ## 7b. Row details, size and shortcuts
 
-- [ ] **Last backup time**: after a backup the row reads `Last backup: Today at HH:MM`; the next day `Yesterday at HH:MM`; older `30 Nov at HH:MM` (with the year only for a previous year); a device never backed up says `Last backup: never`. Same text on a "Not reachable" row. Switch System Settings › General › Date & Time to 12-hour/24-hour clock and relaunch: the row follows it.
+- [ ] **Last backup time**: after a backup the row reads `Last backup: Today at HH:MM`; the next day `Yesterday at HH:MM`; older `30 Nov at HH:MM` (with the year only for a previous year); a device never backed up says `Last backup: never`. Same text on a "Not connected" row. Switch System Settings › General › Date & Time to 12-hour/24-hour clock and relaunch: the row follows it.
 - [ ] **Failed backup keeps the last success**: make a backup fail (unplug mid-backup). The row still shows the previous successful time (not "never"); the failure is still reported as before.
 - [ ] **Backup size**: the row shows ` · 48.2 GB` after the time, similar to Finder's Manage Backups (allocated size). It appears a few seconds after launch (also for not-reachable devices), is updated after a successful backup, and is there at once on the next launch (cached in `devices.json`). The UI never freezes while it is computed.
 - [ ] Without Full Disk Access (and no cached size): no size is shown, just the time; no error.

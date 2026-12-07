@@ -265,7 +265,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         model.monitor.recheckBackupFolders()
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        if let window = popover.contentViewController?.view.window {
+            window.makeKey()
+            // No focus ring on the first button (Settings…) until the user presses Tab.
+            window.makeFirstResponder(nil)
+            DispatchQueue.main.async { window.makeFirstResponder(nil) }
+        }
         refreshReminder() // hides the one-line popover while the panel is open
     }
 

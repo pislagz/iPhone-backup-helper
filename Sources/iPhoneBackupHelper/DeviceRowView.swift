@@ -21,11 +21,16 @@ struct DeviceRowView: View {
                 Image(systemName: device.isTablet ? "ipad" : "iphone")
                     .font(.title2)
                     .frame(width: 26)
+                    .opacity(device.isReachable ? 1 : 0.5)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(device.name).font(.body.weight(.semibold))
+                    Text(device.name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .opacity(device.isReachable ? 1 : 0.5)
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 statusIcons
@@ -35,23 +40,12 @@ struct DeviceRowView: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(alignment: .leading, spacing: 2) {
                     if let overdue {
-                        Text(overdue.text(now: context.date))
-                            .font(.caption)
+                        oneLine(overdue.text(now: context.date))
                             .foregroundStyle(Color.orange)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(statusLine(now: context.date))
-                        .font(.caption)
+                    oneLine(statusLine(now: context.date), help: statusHelp)
                         .foregroundStyle(statusIsProblem ? Color.orange : Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-
-            if job == nil, queuePosition == nil, let scheduleText {
-                Label(scheduleText, systemImage: "clock")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let job {
@@ -71,15 +65,30 @@ struct DeviceRowView: View {
                         .foregroundStyle(Color.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack {
-                    Spacer()
+                // Schedule on the left, Back up now on the right: one balanced row.
+                HStack(spacing: 8) {
+                    Label {
+                        oneLine(scheduleText ?? "Automatic backups off")
+                    } icon: {
+                        Image(systemName: "clock").font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
                     Button("Back up now", action: onBackUp)
                         .disabled(!canStart)
                         .help(canStart ? "Back up this device now" : "The device must be connected and trusted.")
                 }
             }
         }
-        .opacity(device.isReachable ? 1 : 0.6)
+    }
+
+    /// Every status line is a single line; the full text is in the hover tooltip.
+    private func oneLine(_ text: String, help: String? = nil) -> some View {
+        Text(text)
+            .font(.caption)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .help(help ?? text)
     }
 
     @ViewBuilder
@@ -111,11 +120,22 @@ struct DeviceRowView: View {
         if let version = device.productVersion {
             parts.append((device.isTablet ? "iPadOS " : "iOS ") + version)
         }
+        switch device.encryption {
+        case .encrypted: parts.append("Encrypted")
+        case .unencrypted: parts.append("Not encrypted")
+        case .unknown: break
+        }
         return parts.joined(separator: " · ")
     }
 
     private var statusIcons: some View {
         HStack(spacing: 8) {
+            if !device.isReachable {
+                Text("Not connected")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help(lastSeenText(now: Date()))
+            }
             if let battery = device.battery {
                 HStack(spacing: 2) {
                     if battery.isCharging { Image(systemName: "bolt.fill").foregroundStyle(.green) }
@@ -123,14 +143,6 @@ struct DeviceRowView: View {
                     Text("\(battery.level)%").font(.caption).monospacedDigit()
                 }
                 .help(battery.isCharging ? "Battery \(battery.level)%, charging" : "Battery \(battery.level)%")
-            }
-            switch device.encryption {
-            case .encrypted:
-                Image(systemName: "lock.fill").help("Backups are encrypted")
-            case .unencrypted:
-                Image(systemName: "lock.open").help("Backups are not encrypted")
-            case .unknown:
-                EmptyView()
             }
             if device.connections.contains(.usb) {
                 Image(systemName: "cable.connector").help("Connected by USB")
@@ -142,7 +154,9 @@ struct DeviceRowView: View {
     }
 
     private var statusIsProblem: Bool {
-        device.isReachable && device.issue != nil
+        guard device.isReachable, let issue = device.issue else { return false }
+        if case .locked = issue { return false } // a locked phone can still back up
+        return true
     }
 
     private func lastBackupLine(now: Date) -> String {
@@ -151,13 +165,12 @@ struct DeviceRowView: View {
 
     private func statusLine(now: Date) -> String {
         if !device.isReachable {
-            let seen = device.lastSeen.map { "last seen " + RelativeTime.string(for: $0, now: now) } ?? "not seen yet"
-            return "Not reachable (\(seen)) · \(lastBackupLine(now: now))"
+            return lastBackupLine(now: now)
         }
         if let issue = device.issue {
             switch issue {
-            case .needsTrust: return "Tap “Trust” on the iPhone (and enter its passcode) to allow this Mac."
-            case .locked: return "The iPhone is locked, so its status can't be read. A backup can still start; the iPhone asks for its passcode on screen."
+            case .needsTrust: return "Tap “Trust” on the \(kind) to allow this Mac"
+            case .locked: return "Locked · \(lastBackupLine(now: now))"
             case .unreachable(let reason):
                 let hint = device.connections == [.wifi] ? "Not responding over Wi-Fi (asleep?)" : "Not responding"
                 return "\(hint) · \(reason)"
@@ -165,9 +178,30 @@ struct DeviceRowView: View {
         }
         var text = lastBackupLine(now: now)
         if device.connections == [.wifi], device.wifiSyncEnabled == false {
-            text += " · Wi-Fi sync is off in Finder"
+            text += " · Wi-Fi sync off"
         }
         return text
+    }
+
+    private var kind: String { device.isTablet ? "iPad" : "iPhone" }
+
+    private func lastSeenText(now: Date) -> String {
+        device.lastSeen.map { "Last seen " + RelativeTime.string(for: $0, now: now) } ?? "Not seen yet"
+    }
+
+    /// Longer explanation shown on hover for the one-line status.
+    private var statusHelp: String? {
+        guard device.isReachable, let issue = device.issue else {
+            if device.connections == [.wifi], device.wifiSyncEnabled == false {
+                return "“Show this \(kind) when on Wi-Fi” is off in Finder."
+            }
+            return nil
+        }
+        switch issue {
+        case .needsTrust: return "Tap “Trust” on the \(kind) and enter its passcode to allow this Mac."
+        case .locked: return "The \(kind) is locked, so its status can't be read. A backup can still start; the \(kind) asks for its passcode on screen."
+        case .unreachable: return nil
+        }
     }
 
     private static func batterySymbol(_ level: Int) -> String {
