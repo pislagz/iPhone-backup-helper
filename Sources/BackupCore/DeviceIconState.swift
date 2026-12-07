@@ -15,8 +15,8 @@ public enum DeviceBadge: Hashable, Sendable {
 
 /// What the row icon of one device shows. Pure; the UI only renders it.
 ///
-/// Priority: Padlock › Backing up › "!" › ✓ › none. The phone glyph is dimmed when the device is not
-/// reachable or has automatic backups off; the badge is never dimmed.
+/// Priority: Padlock › Backing up › "!" › ✓ › none. The phone glyph is dimmed only when the device is not
+/// reachable (automatic backups on/off has no effect here); the badge is never dimmed.
 public struct DeviceIconState: Equatable, Sendable {
     public var badge: DeviceBadge?
     public var dimmed: Bool
@@ -41,7 +41,7 @@ public struct DeviceIconState: Equatable, Sendable {
             badge = nil
         }
         return DeviceIconState(
-            badge: badge, dimmed: !d.reachable || !d.automatic,
+            badge: badge, dimmed: !d.reachable,
             tooltip: tooltip(d, fullDiskAccessDenied: fullDiskAccessDenied, now: now, calendar: calendar, locale: locale))
     }
 
@@ -73,7 +73,6 @@ public struct DeviceIconState: Equatable, Sendable {
         if !d.reachable, d.job == nil {
             status = "Not connected · " + lowercasedFirst(status)
         }
-        if !d.automatic { status += " · automatic backups off" }
         return status
     }
 

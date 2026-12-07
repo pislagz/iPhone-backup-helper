@@ -104,6 +104,6 @@ Things I decided myself (everything else follows your list):
 - **Trust → padlock on the row also with automatic backups off** (a manual Back up now needs Trust too). The menu-bar icon keeps its old rule (automatic devices only), so with one manual-only device waiting for Trust the row shows a padlock while the menu bar does not.
 - **"!"** on a row: overdue (automatic on), disk full for that device, or Full Disk Access missing (global, so it shows on every row).
 - **✓** = last backup (ours or Finder's) on the same calendar day as now, independent of the schedule; re-evaluated every 60 s (so the midnight reset can lag up to a minute while the panel is open).
-- **Dimming** uses 0.5 alpha, the same as the existing "Not connected" name fade (menu bar stays 0.45). Tooltips add " · automatic backups off" when auto is off.
+- **Dimming** in the list = not reachable only (pp's correction, 2026-12-07 19:16); 0.5 alpha, the same as the "Not connected" name fade. Automatic off has no effect on the list glyph. The menu-bar icon keeps its own rule (dimmed, no badge, only when every device is off).
 - **Row icon** is a drawn image (26×23 pt) cached per (tablet, badge, dimmed, dark, frame); iPad rows use the iPad glyph. Blink timer: a 0.8 s `TimelineView` only while that device backs up, otherwise 60 s. Unverified on hardware.
 

@@ -71,10 +71,12 @@ final class DeviceIconStateTests: XCTestCase {
         XCTAssertEqual(state(last: local("2026-12-07 00:05")).badge, .done)
     }
 
-    func testDoneWithAutomaticOffAfterManualBackupAndDimmed() {
+    func testDoneWithAutomaticOffAfterManualBackupNotDimmed() {
         let s = state(automatic: false, last: local("2026-12-07 14:22"))
         XCTAssertEqual(s.badge, .done)
-        XCTAssertTrue(s.dimmed)
+        XCTAssertFalse(s.dimmed)
+        XCTAssertTrue(state(automatic: false, reachable: false, last: local("2026-12-07 14:22")).dimmed)
+        XCTAssertEqual(s.tooltip, "Backed up today at 14:22")
     }
 
     func testNoDoneForYesterday() {
