@@ -21,6 +21,14 @@ public enum RuleDecision: Equatable, Sendable {
 /// Pure scheduling rules: (now, device, Mac, settings, last backup) -> decision. No clocks, files or
 /// devices are touched; the caller passes everything in.
 public enum RuleEngine {
+    /// A condition that keeps a due backup from starting until the user does something about it.
+    public enum BlockReason: String, Equatable, Sendable {
+        /// The iPhone's battery is below the limit.
+        case battery
+        /// The Mac has less free disk space than the device's setting asks for.
+        case diskSpace
+    }
+
     public static func evaluate(
         now: Date,
         calendar: Calendar = .current,
@@ -31,8 +39,34 @@ public enum RuleEngine {
         lastFailedAttempt: Date? = nil,
         isRunning: Bool = false
     ) -> RuleDecision {
-        guard settings.enabled else { return .skip("Automatic backups are off") }
-        if isRunning { return .skip("Backup in progress") }
+        evaluateDetailed(
+            now: now, calendar: calendar, device: device, mac: mac, settings: settings,
+            lastBackup: lastBackup, lastFailedAttempt: lastFailedAttempt, isRunning: isRunning).decision
+    }
+
+    /// Like `evaluate`, plus the structured reason when a battery or disk-space condition blocks the backup.
+    public static func evaluateDetailed(
+        now: Date,
+        calendar: Calendar = .current,
+        device: DeviceState,
+        mac: MacState,
+        settings: DeviceSettings,
+        lastBackup: Date?,
+        lastFailedAttempt: Date? = nil,
+        isRunning: Bool = false
+    ) -> (decision: RuleDecision, block: BlockReason?) {
+        let decision = decide(
+            now: now, calendar: calendar, device: device, mac: mac, settings: settings,
+            lastBackup: lastBackup, lastFailedAttempt: lastFailedAttempt, isRunning: isRunning)
+        return (decision.0, decision.1)
+    }
+
+    private static func decide(
+        now: Date, calendar: Calendar, device: DeviceState, mac: MacState, settings: DeviceSettings,
+        lastBackup: Date?, lastFailedAttempt: Date?, isRunning: Bool
+    ) -> (RuleDecision, BlockReason?) {
+        guard settings.enabled else { return (.skip("Automatic backups are off"), nil) }
+        if isRunning { return (.skip("Backup in progress"), nil) }
 
         // A date in the future (clock skew between phone and Mac) counts as "now".
         let last = lastBackup.map { min($0, now) }
@@ -40,10 +74,10 @@ public enum RuleEngine {
 
         // Schedule: frequency + window + minimum interval.
         guard let slot = planner.nextSlot() else {
-            return .skip(settings.frequency == .weekly ? "No weekday selected" : "No upcoming backup")
+            return (.skip(settings.frequency == .weekly ? "No weekday selected" : "No upcoming backup"), nil)
         }
         if slot.start > now {
-            return .skip("Next: " + planner.describe(slot))
+            return (.skip("Next: " + planner.describe(slot)), nil)
         }
 
         // Due and inside the window: retry gating, then device/Mac conditions.
@@ -51,46 +85,46 @@ public enum RuleEngine {
             let retryAt = failed.addingTimeInterval(TimeInterval(settings.retryIntervalMinutes) * 60)
             if now < retryAt {
                 let minutes = max(1, Int((retryAt.timeIntervalSince(now) / 60).rounded(.up)))
-                return .wait("Waiting: retry in \(minutes) min")
+                return (.wait("Waiting: retry in \(minutes) min"), nil)
             }
         }
 
         let kind = device.isTablet ? "iPad" : "iPhone"
-        guard device.isReachable else { return .wait("Waiting: \(kind) not connected") }
+        guard device.isReachable else { return (.wait("Waiting: \(kind) not connected"), nil) }
         // A locked iPhone is NOT a wait condition: the backup starts anyway (with the escrow bag) and the
         // iPhone shows its passcode prompt on the lock screen. If the start really fails because the device
         // is locked, that is a failed attempt and the normal retry applies.
         if let issue = device.issue {
             switch issue {
-            case .needsTrust: return .wait("Waiting: tap Trust on the \(kind)")
+            case .needsTrust: return (.wait("Waiting: tap Trust on the \(kind)"), nil)
             case .locked: break
-            case .unreachable: return .wait("Waiting: \(kind) not responding")
+            case .unreachable: return (.wait("Waiting: \(kind) not responding"), nil)
             }
         }
         if settings.connectionPolicy == .usbOnly, !device.connections.contains(.usb) {
-            return .wait("Waiting: connect by USB (Wi-Fi backups are off)")
+            return (.wait("Waiting: connect by USB (Wi-Fi backups are off)"), nil)
         }
         if settings.batteryLimitEnabled {
             if let battery = device.battery {
                 let exempt = battery.isCharging && settings.ignoreBatteryIfCharging
                 if battery.level < settings.minBatteryPercent, !exempt {
-                    return .wait("Waiting: battery \(battery.level)% < \(settings.minBatteryPercent)%")
+                    return (.wait("Waiting: battery \(battery.level)% < \(settings.minBatteryPercent)%"), .battery)
                 }
             } else if device.issue != .locked {
                 // (A locked iPhone can't be read; its level is unknown and must not block the backup.)
-                return .wait("Waiting: battery level not known yet")
+                return (.wait("Waiting: battery level not known yet"), nil)
             }
         }
         if settings.requireACPower, mac.onACPower == false {
-            return .wait("Waiting: Mac is on battery power")
+            return (.wait("Waiting: Mac is on battery power"), nil)
         }
         if settings.minFreeDiskGB > 0, let free = mac.freeDiskBytes {
             let needed = UInt64(settings.minFreeDiskGB) * 1_000_000_000
             if free < needed {
-                return .wait(String(format: "Waiting: free disk space %.1f GB < %ld GB", Double(free) / 1e9, settings.minFreeDiskGB))
+                return (.wait(String(format: "Waiting: free disk space %.1f GB < %ld GB", Double(free) / 1e9, settings.minFreeDiskGB)), .diskSpace)
             }
         }
-        return .run
+        return (.run, nil)
     }
 
     /// True when automatic backups are on and the device is due right now: inside its window (or the

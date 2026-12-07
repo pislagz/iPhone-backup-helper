@@ -121,12 +121,13 @@ private struct GeneralSettingsView: View {
                 Text("While a device with automatic backups is inside its time window and not yet backed up, and the Mac is on AC power, the Mac won't go to sleep by itself, so the backup can run with the screen off or locked (you stay logged in). Closing the lid of a MacBook still puts it to sleep unless an external display is connected; that can't be prevented. On battery power the Mac sleeps as usual.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Notifications") {
-                Toggle("Backup started", isOn: $store.general.notifyStarted)
-                Toggle("iPhone needs to be unlocked (passcode)", isOn: $store.general.notifyNeedsPasscode)
-                Toggle("Backup finished", isOn: $store.general.notifyFinished)
-                Toggle("Backup failed", isOn: $store.general.notifyFailed)
-                Text("Only one passcode reminder is sent per backup attempt.")
+            Section("Reminders and notifications") {
+                Toggle(
+                    "Show a reminder under the menu-bar icon when your iPhone needs its passcode to start a backup",
+                    isOn: $store.general.showPasscodeReminder)
+                Text("A one-line message under the icon, for example “Enter the passcode on your iPhone to start the scheduled backup”. It also covers “Tap Trust” and “Backup won't start until you charge your iPhone”. Click it to open the device list.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("You only get a macOS notification when something needs your action: the Mac's disk is full, or Full Disk Access is missing.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

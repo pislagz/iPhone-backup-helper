@@ -3,10 +3,8 @@ import XCTest
 
 private final class FakeNotifier: BackupNotifying {
     var events: [String] = []
-    func backupStarted(deviceName: String) { events.append("started:\(deviceName)") }
-    func backupNeedsPasscode(deviceName: String) { events.append("passcode:\(deviceName)") }
-    func backupFinished(deviceName: String, duration: TimeInterval, bytes: Int64) { events.append("finished:\(deviceName):\(bytes)") }
-    func backupFailed(deviceName: String, reason: String) { events.append("failed:\(deviceName):\(reason)") }
+    func backupNeedsAction(deviceName: String, reason: String) { events.append("action:\(deviceName):\(reason)") }
+    func fullDiskAccessMissing() { events.append("fda") }
 }
 
 private final class FakeBlocker: SleepBlocking {
@@ -68,7 +66,7 @@ final class BackupControllerTests: XCTestCase {
         XCTAssertNotNil(controller.jobs["U1"])
         await waitUntil { controller.jobs.isEmpty }
 
-        XCTAssertEqual(notifier.events, ["started:Phone U1", "finished:Phone U1:1000"])
+        XCTAssertEqual(notifier.events, [], "success is the check mark, not a notification")
         XCTAssertEqual(controller.results["U1"]?.kind, .success(bytes: 1_000))
         XCTAssertEqual(blocker.begins, 1)
         XCTAssertEqual(blocker.ends, 1)
@@ -120,7 +118,7 @@ final class BackupControllerTests: XCTestCase {
         controller.cancel(udid: "U1")
         await waitUntil { controller.jobs.isEmpty }
         XCTAssertEqual(controller.results["U1"]?.kind, .cancelled)
-        XCTAssertEqual(notifier.events, ["started:Phone U1"], "cancelling is not a failure")
+        XCTAssertEqual(notifier.events, [], "cancelling is not a failure")
     }
 
     func testBusyAndFailureNotifications() async {
@@ -130,52 +128,37 @@ final class BackupControllerTests: XCTestCase {
         controller.start(device())
         await waitUntil { controller.jobs.isEmpty }
         XCTAssertEqual(controller.results["U1"]?.kind, .deviceBusy)
-        XCTAssertTrue(notifier.events.last?.hasPrefix("failed:Phone U1:Device busy") ?? false, "\(notifier.events)")
+        XCTAssertEqual(notifier.events, [], "busy is retried, no notification")
 
         let failing = BackupController(
             engine: ClosureEngine { _, _ in throw BackupError.failed("disk full") }, notifier: notifier, sleepBlocker: nil)
         failing.start(device("U2"))
         await waitUntil { failing.jobs.isEmpty }
         XCTAssertEqual(failing.results["U2"]?.kind, .failed("disk full"))
-        XCTAssertEqual(notifier.events.last, "failed:Phone U2:disk full")
+        XCTAssertEqual(notifier.events, [], "only the full Mac disk needs action")
     }
 
-    func testPasscodeNotificationOnce() async {
+    func testPasscodeSendsNoNotificationAndTheJobKnowsWhoStartedIt() async {
         let notifier = FakeNotifier()
+        let gate = Gate()
         let controller = BackupController(
             engine: ClosureEngine { _, progress in
                 progress(BackupProgress(fraction: nil, message: "Unlock", phase: .waitingForPasscode))
-                progress(BackupProgress(fraction: nil, message: "Unlock", phase: .waitingForPasscode))
-                try? await Task.sleep(nanoseconds: 30_000_000)
+                await gate.wait()
                 return BackupSummary(duration: 1, bytesWritten: 0)
             },
             notifier: notifier, sleepBlocker: nil)
-        controller.start(device())
+        controller.start(device("U1"), automatic: true)
+        await waitUntil { controller.jobs["U1"]?.phase == .waitingForPasscode }
+        XCTAssertEqual(controller.jobs["U1"]?.automatic, true)
+        XCTAssertEqual(notifier.events, [], "the passcode prompt is the one-line popover, not a notification")
+        await gate.release()
         await waitUntil { controller.jobs.isEmpty }
-        XCTAssertEqual(notifier.events.filter { $0.hasPrefix("passcode") }, ["passcode:Phone U1"])
-    }
 
-    func testPasscodeNotificationOncePerRunEvenWhenTheDeviceAsksAgain() async {
-        let notifier = FakeNotifier()
-        let controller = BackupController(
-            engine: ClosureEngine { _, progress in
-                progress(BackupProgress(fraction: nil, message: "Unlock", phase: .waitingForPasscode))
-                try? await Task.sleep(nanoseconds: 30_000_000)
-                progress(BackupProgress(fraction: 0.1, message: "Backing up", phase: .transferring))
-                try? await Task.sleep(nanoseconds: 30_000_000)
-                progress(BackupProgress(fraction: nil, message: "Unlock", phase: .waitingForPasscode))
-                try? await Task.sleep(nanoseconds: 30_000_000)
-                return BackupSummary(duration: 1, bytesWritten: 0)
-            },
-            notifier: notifier, sleepBlocker: nil)
-        controller.start(device())
+        controller.start(device("U1"))
+        await waitUntil { controller.jobs["U1"] != nil }
+        XCTAssertEqual(controller.jobs["U1"]?.automatic, false)
         await waitUntil { controller.jobs.isEmpty }
-        XCTAssertEqual(notifier.events.filter { $0.hasPrefix("passcode") }.count, 1)
-
-        // A new run may notify again.
-        controller.start(device())
-        await waitUntil { controller.jobs.isEmpty }
-        XCTAssertEqual(notifier.events.filter { $0.hasPrefix("passcode") }.count, 2)
     }
 
     func testPerDevicePasscodeWaitReachesTheEngine() async {
@@ -332,7 +315,7 @@ final class BackupQueueAndAbortTests: XCTestCase {
         XCTAssertTrue(controller.results["A"]?.isProblem ?? false)
         XCTAssertEqual(engine.cleanedUp, ["A"], "the engine cleaned up before the result was reported")
         XCTAssertNotNil(controller.lastFailedAttempt(for: "A"), "the scheduler retries later")
-        XCTAssertTrue(notifier.events.contains { $0.hasPrefix("failed:Phone A") })
+        XCTAssertEqual(notifier.events, [], "a disconnect is retried, no notification")
         await waitUntil { engine.started.contains("B") }
         controller.cancel(udid: "B")
         await waitUntil { controller.jobs.isEmpty }
@@ -394,7 +377,7 @@ final class BackupQueueAndAbortTests: XCTestCase {
         XCTAssertFalse(controller.results["A"]?.isProblem ?? true)
         XCTAssertNil(controller.lastFailedAttempt(for: "A"), "after wake the backup may start again right away")
         XCTAssertEqual(engine.started, ["A"], "the queued device did not start after A stopped")
-        XCTAssertEqual(notifier.events, ["started:Phone A"], "no failure notification for a sleep")
+        XCTAssertEqual(notifier.events, [], "no failure notification for a sleep")
         XCTAssertEqual(blocker.ends, 1)
     }
 

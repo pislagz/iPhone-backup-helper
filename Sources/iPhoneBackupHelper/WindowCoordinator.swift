@@ -140,7 +140,7 @@ final class WindowCoordinator {
         if mainWindow == nil {
             let view = MenuContentView(
                 monitor: model.monitor, backups: model.backups, scheduler: model.scheduler,
-                style: .window, openSettings: { [weak self] in self?.showSettingsWindow() })
+                statusCenter: model.statusCenter, style: .window, openSettings: { [weak self] in self?.showSettingsWindow() })
             mainWindow = makeWindow(
                 title: AppPresentation.mainWindowTitle, content: view,
                 minSize: NSSize(width: 360, height: 320), size: NSSize(width: 400, height: 460))

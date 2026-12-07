@@ -37,7 +37,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 
 ## 4. Passcode flow
 
-- [ ] Start a backup (Back up now, or a scheduled one) with the phone **locked**: the backup starts anyway (the row does not say "Waiting: unlock"), the phone shows its passcode prompt on the lock screen, a notification "Unlock your iPhone to back up" appears once, the row says "Unlock your iPhone and enter its passcode".
+- [ ] Start a backup (Back up now, or a scheduled one) with the phone **locked**: the backup starts anyway (the row does not say "Waiting: unlock"), the phone shows its passcode prompt on the lock screen, no macOS notification appears; instead the one-line popover under the menu-bar icon says "Enter the passcode on <name> to start the scheduled backup" (see section 10), and the row says "Enter the passcode on your iPhone…".
 - [ ] Unlock and enter the passcode within the wait time: the backup continues.
 - [ ] Set the passcode wait to 1 minute (Settings → device) and ignore the prompt: after about a minute the backup stops with "was not unlocked in time", a failure notification appears once, and the phone returns to normal.
 - [ ] Scheduled run: after a failed or abandoned attempt the retry happens 3 minutes later (the row counts "Waiting: retry in N min"), repeatedly, for as long as the device is still due (inside its window, until a backup succeeds); not every minute, and never outside the window.
@@ -85,7 +85,7 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 - [ ] Settings → General → "Launch at login" on: log out and in (or restart): the menu-bar icon is back without opening the app. If macOS asks for approval, System Settings → General → Login Items shows the app.
 - [ ] Turn it off: it no longer starts at login.
 - [ ] Settings persist across restarts (`~/Library/Application Support/iPhoneBackupHelper/settings.json`).
-- [ ] Notification toggles (started / needs passcode / finished / failed) each work.
+- [ ] The "Show a reminder under the menu-bar icon…" toggle (on by default) controls the one-line popovers (section 10). There are no other notification toggles: macOS notifications only appear for "disk full" and "Full Disk Access missing".
 
 ## 7b. Row details, size and shortcuts
 
@@ -115,3 +115,44 @@ CI only runs unit tests against fakes, so everything that touches a real device 
 ## Reporting
 
 For every failed item: macOS and iOS versions, USB or Wi-Fi, encrypted or not, the relevant part of the log (menu → Show Log; it contains no passwords and shortens UDIDs), and what the menu said.
+
+## 10. Menu-bar icon states, one-line popover, tooltip, summary, progress (issue #2)
+
+Priority everywhere (icon, summary line): Passcode (or Trust) › Backing up › Overdue / needs action › ✓✓/✓ › plain. Check light **and** dark menu bars (System Settings › Appearance, and a very dark/light wallpaper with "Automatically hide and show the menu bar" off) for every icon state; the badge must stay fully opaque while the phone glyph is dimmed.
+
+**Icon states**
+- [ ] **Plain**: automatic backups on, today's window not open yet (or nothing done): plain phone, no badge.
+- [ ] **Waiting for passcode**: start a backup with the iPhone locked: phone dimmed, padlock badge (bottom-right, not dimmed). It stays while the phone waits, also between the 30 s popover and the next attempt.
+- [ ] **Waiting for Trust** (device with automatic backups on, reset trust on the phone): same padlock icon.
+- [ ] **Backing up**: after the passcode, a small dot blinks slowly (or a round loader spins, if `StatusIconStyle.backingUpIndicator` was flipped). Idle CPU: Activity Monitor shows ~0 % for the app when nothing runs; while backing up the timer ticks at most 4×/s (blink: every 0.8 s). The timer stops when the backup ends.
+- [ ] **Overdue**: skip 2 windows: phone dimmed, "!" badge; panel summary "N overdue".
+- [ ] **Disk full / Full Disk Access missing**: "!" badge, summary "Disk full: …" / "Full Disk Access needed", the reason in the row/banner, and one macOS notification each (disk full: when the backup stops; FDA: once per launch). No other failure (busy, disconnect, timeout, generic) shows "!" or a notification.
+- [ ] **✓**: with one scheduled device backed up in its window: ✓. With two devices, one backed up: ✓ (summary "1 of 2 backed up today"). Only device, backed up: ✓ (not ✓✓).
+- [ ] **✓✓**: two or more devices scheduled today, all backed up: ✓✓ (summary "All backed up").
+- [ ] A manual "Back up now" earlier the same day counts as done (✓ right after it finishes, within a second or two).
+- [ ] ✓ resets when the next window opens (next day / next window start): back to plain.
+- [ ] A device whose window has not opened yet today is not in the set: with A done and B's window at 22:00, the icon is ✓ (not partial) until B's window opens, then still ✓ until B is done, then ✓✓.
+- [ ] Overdue beats ✓; Backing up beats overdue; Passcode beats everything (check with two phones).
+- [ ] **All automatic backups off**: whole icon dimmed, no badge.
+- [ ] No success notification when a backup finishes (✓ only).
+- [ ] Appearance switch (light↔dark) while running: the icon redraws correctly without relaunch.
+
+**One-line popover** (setting on)
+- [ ] Scheduled backup, phone locked: under the icon appears "Enter the passcode on <name> to start the scheduled backup". No focus change: typing in another app continues; the menu-bar app does not become active. Disappears by itself after ~30 s.
+- [ ] Ignore the prompt: after the attempt fails and ~3 min later the next attempt shows it again (every retry). Padlock stays on the icon in between.
+- [ ] Enter the passcode: the popover closes at once when the transfer starts. Unplug the phone while it shows: it closes.
+- [ ] Click the popover: it closes and the device panel opens.
+- [ ] **Manual "Back up now"** with the device panel open: no popover; the row says "Enter the passcode on your iPhone…". Start it, close the panel (click elsewhere) while still waiting: the popover appears ("…to start the backup").
+- [ ] Opening the device panel hides a visible popover; closing the panel does not repeat an already-shown message.
+- [ ] **Trust**: "Tap Trust on <name> to allow backups" (same style; repeats every 3 min while needed). Never both Trust and passcode at once: the passcode text wins. "Finder is syncing this iPhone" never shows a popover (panel only).
+- [ ] **Blocked**: battery below the limit inside the window: one popover "Backup won't start until you charge <name>"; not again the same day, also not after quitting and relaunching the app; a second device gets its own message. Same for low disk space ("…until you free up disk space for <name>"). The icon stays plain; the reason is in the row and the tooltip. After charging, passcode popovers resume every 3 min as usual.
+- [ ] **Mac locked / screensaver / display asleep**: no popover appears, but the iPhone still shows its own passcode prompt and the attempts continue every 3 min (see the log). After unlocking the Mac, a still-waiting attempt shows its popover.
+- [ ] **Windows mode / hidden icon (notch)**: no popover, no Dock badge, no floating panel.
+- [ ] Setting off ("Show a reminder under the menu-bar icon…"): no popover of any kind; icon states and backups unchanged.
+
+**Tooltip and summary**
+- [ ] Hover the icon: one line per device, e.g. "Paweł's iPhone: backed up today at 21:14", "…: waiting — battery 14% < 20%", "…: backing up 42%", "…: 3 scheduled backups behind", "…: waiting for passcode", "…: never backed up".
+- [ ] Top of the device panel: "All backed up", "1 of 2 backed up today", "2 overdue", "Backing up Paweł's iPhone · 42%", "Waiting for passcode on …", "Waiting for Trust on …", "Automatic backups are off" (same priority as the icon).
+
+**Progress**
+- [ ] Row while transferring: "37%" for the first ~30 s, then "42% · about 6 min left"; the estimate counts down smoothly (no jumps of minutes), rounded to whole minutes, "less than a minute left" at the end.

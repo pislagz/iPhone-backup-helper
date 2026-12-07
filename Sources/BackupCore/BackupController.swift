@@ -2,11 +2,11 @@ import Combine
 import Foundation
 
 /// User-facing notifications about backups (UNUserNotificationCenter in the app; fakes in tests).
+/// Only problems that need the user to act get a notification (disk full, Full Disk Access missing).
+/// Passcode and trust prompts are the one-line popover under the menu-bar icon; success is the ✓ icon.
 public protocol BackupNotifying: AnyObject {
-    func backupStarted(deviceName: String)
-    func backupNeedsPasscode(deviceName: String)
-    func backupFinished(deviceName: String, duration: TimeInterval, bytes: Int64)
-    func backupFailed(deviceName: String, reason: String)
+    func backupNeedsAction(deviceName: String, reason: String)
+    func fullDiskAccessMissing()
 }
 
 /// A backup that is running right now.
@@ -18,6 +18,10 @@ public struct BackupJob: Equatable, Sendable {
     public var fraction: Double?
     public var message: String
     public var startedAt: Date
+    /// Started by the scheduler (false: "Back up now").
+    public var automatic: Bool = false
+    /// Smoothed estimate of the seconds left; nil until ~30 s of transfer.
+    public var remaining: TimeInterval?
 }
 
 /// How the last backup attempt of a device ended (shown in the menu until the next attempt).
@@ -109,8 +113,8 @@ public final class BackupController: ObservableObject {
     private var missingSince: [String: UUID] = [:]
     private var sleepBlocked = false
     private var shuttingDown = false
-    /// Devices whose "unlock your iPhone" notification was already posted in the current run.
-    private var passcodeNotified: Set<String> = []
+    private var estimators: [String: ProgressEstimator] = [:]
+    private var queuedAutomatic: Set<String> = []
 
     private static let log = AppLog.shared.logger(category: "controller")
 
@@ -170,11 +174,12 @@ public final class BackupController: ObservableObject {
     /// Starts the backup now, or queues it when another device is being backed up. Returns false when
     /// the device cannot be backed up right now (see `refusal(for:)`).
     @discardableResult
-    public func start(_ device: DeviceState) -> Bool {
+    public func start(_ device: DeviceState, automatic: Bool = false) -> Bool {
         guard canStart(device) else { return false }
         if jobs.count < maxConcurrent {
-            launch(device)
+            launch(device, automatic: automatic)
         } else {
+            if automatic { queuedAutomatic.insert(device.udid) }
             queue.append(device.udid)
             queuedDevices[device.udid] = device
             results[device.udid] = nil
@@ -196,7 +201,7 @@ public final class BackupController: ObservableObject {
     public func cancelAll() {
         for udid in queue { recordUserCancelOfQueued(udid) }
         queue.removeAll()
-        queuedDevices.removeAll()
+        queuedDevices.removeAll(); queuedAutomatic.removeAll()
         for udid in Array(jobs.keys) { abort(udid, reason: .user) }
     }
 
@@ -235,7 +240,7 @@ public final class BackupController: ObservableObject {
         guard isBusy else { return }
         Self.log(.info, "Mac is going to sleep: stopping backups")
         queue.removeAll()
-        queuedDevices.removeAll()
+        queuedDevices.removeAll(); queuedAutomatic.removeAll()
         for udid in Array(jobs.keys) { abort(udid, reason: .macSleep) }
     }
 
@@ -245,7 +250,7 @@ public final class BackupController: ObservableObject {
     public func shutdown(timeout: TimeInterval = 20) async -> Bool {
         shuttingDown = true
         queue.removeAll()
-        queuedDevices.removeAll()
+        queuedDevices.removeAll(); queuedAutomatic.removeAll()
         for udid in Array(jobs.keys) { abort(udid, reason: .appQuit) }
         let deadline = Date().addingTimeInterval(timeout)
         while !jobs.isEmpty, Date() < deadline {
@@ -277,7 +282,7 @@ public final class BackupController: ObservableObject {
 
     // MARK: - Internals
 
-    private func launch(_ device: DeviceState) {
+    private func launch(_ device: DeviceState, automatic: Bool) {
         guard let connection = device.preferredConnection else { return }
         let udid = device.udid
         let name = device.name
@@ -287,13 +292,12 @@ public final class BackupController: ObservableObject {
             sleepBlocked = true
         }
         results[udid] = nil
-        passcodeNotified.remove(udid)
+        estimators[udid] = nil
         abortReasons[udid] = nil
         missingSince[udid] = nil
         jobs[udid] = BackupJob(
             udid: udid, deviceName: name, phase: .connecting, fraction: nil,
-            message: "Connecting…", startedAt: startedAt)
-        notifier?.backupStarted(deviceName: name)
+            message: "Connecting…", startedAt: startedAt, automatic: automatic)
 
         let target = BackupTarget(
             udid: udid, connection: connection, destinationRoot: destinationRoot,
@@ -316,6 +320,7 @@ public final class BackupController: ObservableObject {
     }
 
     private func dequeue(_ udid: String) {
+        queuedAutomatic.remove(udid)
         queue.removeAll { $0 == udid }
         queuedDevices[udid] = nil
     }
@@ -346,11 +351,16 @@ public final class BackupController: ObservableObject {
         job.phase = progress.phase
         job.fraction = progress.fraction
         job.message = progress.message
-        jobs[udid] = job
-        // At most one passcode notification per run, even when the device asks again.
-        if progress.phase == .waitingForPasscode, passcodeNotified.insert(udid).inserted {
-            notifier?.backupNeedsPasscode(deviceName: job.deviceName)
+        if progress.phase == .transferring, let fraction = progress.fraction {
+            let now = clock()
+            var estimator = estimators[udid] ?? ProgressEstimator()
+            estimator.add(fraction: fraction, at: now)
+            estimators[udid] = estimator
+            job.remaining = estimator.remaining(at: now)
+        } else if progress.phase != .transferring {
+            job.remaining = nil
         }
+        jobs[udid] = job
     }
 
     private func finish(udid: String, name: String, outcome: Result<BackupSummary, Error>) {
@@ -363,7 +373,6 @@ public final class BackupController: ObservableObject {
         switch outcome {
         case .success(let summary):
             kind = .success(bytes: summary.bytesWritten)
-            notifier?.backupFinished(deviceName: name, duration: summary.duration, bytes: summary.bytesWritten)
             notifyFailure = false
         case .failure(let error):
             let backupError = error as? BackupError
@@ -387,10 +396,10 @@ public final class BackupController: ObservableObject {
             }
         }
         let result = BackupResult(kind: kind, finishedAt: finished, duration: duration)
-        if notifyFailure {
-            let reasonText: String
-            if case .failed(let text) = kind { reasonText = text } else { reasonText = result.text }
-            notifier?.backupFailed(deviceName: name, reason: reasonText)
+        // Only a full disk needs the user to act; everything else is retried by the schedule and shown
+        // in the panel.
+        if notifyFailure, case .diskFull = kind {
+            notifier?.backupNeedsAction(deviceName: name, reason: result.text)
         }
         if case .success = kind {
             history.recordSuccess(udid, at: finished)
@@ -403,7 +412,7 @@ public final class BackupController: ObservableObject {
         jobs[udid] = nil
         tasks[udid] = nil
         missingSince[udid] = nil
-        passcodeNotified.remove(udid)
+        estimators[udid] = nil
         startNext()
         if jobs.isEmpty, sleepBlocked {
             sleepBlocker?.end()
@@ -416,10 +425,11 @@ public final class BackupController: ObservableObject {
     private func startNext() {
         while jobs.count < maxConcurrent, !queue.isEmpty, !shuttingDown {
             let udid = queue.removeFirst()
+            let automatic = queuedAutomatic.remove(udid) != nil
             guard let queued = queuedDevices.removeValue(forKey: udid) else { continue }
             let current = deviceLookup?(udid) ?? queued
             if canStartAfterQueue(current) {
-                launch(current)
+                launch(current, automatic: automatic)
             } else {
                 Self.log(.info, "queued backup of \(udid.prefix(8)) dropped: device not ready")
                 results[udid] = BackupResult(

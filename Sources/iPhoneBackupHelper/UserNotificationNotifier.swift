@@ -2,7 +2,9 @@ import BackupCore
 import Foundation
 import UserNotifications
 
-/// Local notifications (UNUserNotificationCenter): started, needs passcode, finished, failed.
+/// Local notifications (UNUserNotificationCenter), only for problems that need the user to act:
+/// the Mac's disk is full, or Full Disk Access is missing. No notification for started / finished /
+/// passcode (those are the icon states and the one-line popover under the icon).
 /// Does nothing when the binary is not run from an app bundle (e.g. `swift run`).
 final class UserNotificationNotifier: BackupNotifying {
     private let center: UNUserNotificationCenter?
@@ -17,40 +19,23 @@ final class UserNotificationNotifier: BackupNotifying {
         }
     }
 
-    func backupStarted(deviceName: String) {
-        post(id: "started-\(deviceName)", title: "Backup started", body: "Backing up \(deviceName)…", sound: false)
+    func backupNeedsAction(deviceName: String, reason: String) {
+        post(id: "action-\(deviceName)", title: "Backup needs your attention", body: "\(deviceName): \(reason)")
     }
 
-    func backupNeedsPasscode(deviceName: String) {
+    func fullDiskAccessMissing() {
         post(
-            id: "passcode-\(deviceName)", title: "Unlock your iPhone to back up",
-            body: "Enter the passcode on \(deviceName) so the backup can continue.", sound: true)
+            id: "full-disk-access", title: "Full Disk Access needed",
+            body: "iPhone Backup Helper can't read or write backups. Turn on Full Disk Access in Privacy & Security, then reopen the app.")
     }
 
-    func backupFinished(deviceName: String, duration: TimeInterval, bytes: Int64) {
-        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        let time = Self.durationText(duration)
-        post(id: "done-\(deviceName)", title: "Backup finished", body: "\(deviceName): \(size) in \(time).", sound: false)
-    }
-
-    func backupFailed(deviceName: String, reason: String) {
-        post(id: "failed-\(deviceName)", title: "Backup failed", body: "\(deviceName): \(reason)", sound: true)
-    }
-
-    private func post(id: String, title: String, body: String, sound: Bool) {
+    private func post(id: String, title: String, body: String) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        if sound { content.sound = .default }
+        content.sound = .default
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { _ in }
-    }
-
-    static func durationText(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded())
-        if total < 60 { return "\(total) s" }
-        let minutes = total / 60
-        return minutes < 60 ? "\(minutes) min \(total % 60) s" : "\(minutes / 60) h \(minutes % 60) min"
     }
 }
 

@@ -11,6 +11,12 @@ public final class BackupScheduler: ObservableObject {
     @Published public private(set) var decisions: [String: RuleDecision] = [:]
     /// Devices that are behind their schedule (see `OverdueCalculator`); absent = on track.
     @Published public private(set) var overdue: [String: OverdueStatus] = [:]
+    /// Per device with automatic backups: part of today's set, and done (drives the ✓ / ✓✓ icon).
+    @Published public private(set) var dayStatus: [String: DayStatus] = [:]
+    /// Devices whose due backup is held back by the battery limit or too little disk space.
+    @Published public private(set) var blocks: [String: RuleEngine.BlockReason] = [:]
+    /// Counts passes of `evaluate()`; lets the status text refresh with the clock.
+    @Published public private(set) var evaluations = 0
 
     private let controller: BackupController
     private let devices: () -> [DeviceState]
@@ -107,6 +113,8 @@ public final class BackupScheduler: ObservableObject {
         let held = startsAreHeld
         var updated: [String: RuleDecision] = [:]
         var updatedOverdue: [String: OverdueStatus] = [:]
+        var updatedDay: [String: DayStatus] = [:]
+        var updatedBlocks: [String: RuleEngine.BlockReason] = [:]
         var windowOpen = false
 
         for device in devices() {
@@ -125,6 +133,7 @@ public final class BackupScheduler: ObservableObject {
             if let ours = controller.lastSuccess(for: udid) { last = max(last ?? .distantPast, ours) }
 
             if deviceSettings.enabled {
+                updatedDay[udid] = DayStatus.evaluate(now: now, calendar: calendar, settings: deviceSettings, lastBackup: last)
                 if let status = OverdueCalculator.status(
                     now: now, calendar: calendar, settings: deviceSettings, lastBackup: last, firstSeen: device.firstSeen) {
                     updatedOverdue[udid] = status
@@ -136,10 +145,11 @@ public final class BackupScheduler: ObservableObject {
                 if due, device.isReachable || deviceSettings.windowEnabled { windowOpen = true }
             }
 
-            let decision = RuleEngine.evaluate(
+            let (decision, block) = RuleEngine.evaluateDetailed(
                 now: now, calendar: calendar, device: device, mac: mac, settings: deviceSettings,
                 lastBackup: last, lastFailedAttempt: controller.lastFailedAttempt(for: udid),
                 isRunning: controller.isRunning(udid))
+            if let block { updatedBlocks[udid] = block }
 
             guard decision == .run else {
                 updated[udid] = decision
@@ -149,7 +159,7 @@ public final class BackupScheduler: ObservableObject {
                 updated[udid] = .wait("Waiting: checking devices after wake-up")
             } else if let refusal = controller.refusal(for: device) {
                 updated[udid] = .wait(refusal)
-            } else if controller.start(device) {
+            } else if controller.start(device, automatic: true) {
                 Self.log(.info, "automatic backup \(controller.isRunning(udid) ? "started" : "queued") for \(udid.prefix(8))")
                 updated[udid] = .skip(controller.isRunning(udid)
                     ? "Backup in progress" : Self.queuedText(controller.queuePosition(udid)))
@@ -159,6 +169,9 @@ public final class BackupScheduler: ObservableObject {
         }
         if updated != decisions { decisions = updated }
         if updatedOverdue != overdue { overdue = updatedOverdue }
+        if updatedDay != dayStatus { dayStatus = updatedDay }
+        if updatedBlocks != blocks { blocks = updatedBlocks }
+        evaluations &+= 1
         awakeKeeper?.update(shouldHold: windowOpen && keepAwakeEnabled() && mac.onACPower == true)
     }
 

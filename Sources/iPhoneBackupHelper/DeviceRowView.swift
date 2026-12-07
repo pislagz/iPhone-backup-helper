@@ -102,10 +102,7 @@ struct DeviceRowView: View {
     }
 
     private func progressText(_ job: BackupJob) -> String {
-        if let fraction = job.fraction, job.phase == .transferring {
-            return "\(job.message) \(Int((fraction * 100).rounded()))%"
-        }
-        return job.message
+        ProgressText.text(job: job, deviceKind: device.isTablet ? "iPad" : "iPhone")
     }
 
     private var subtitle: String {

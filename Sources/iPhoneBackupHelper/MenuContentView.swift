@@ -8,6 +8,7 @@ struct MenuContentView: View {
     @ObservedObject var monitor: DeviceMonitor
     @ObservedObject var backups: BackupController
     @ObservedObject var scheduler: BackupScheduler
+    @ObservedObject var statusCenter: MenuBarStatusCenter
     var style: Style = .popover
     var openSettings: () -> Void
 
@@ -15,6 +16,13 @@ struct MenuContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("iPhone Backup Helper")
                 .font(.headline)
+
+            if let summary = statusCenter.snapshot.summary {
+                Text(summary)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(statusCenter.snapshot.icon == .attention ? Color.orange : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if !monitor.usbmuxAvailable {
                 Banner(

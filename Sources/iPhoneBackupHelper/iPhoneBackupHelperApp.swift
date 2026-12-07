@@ -112,6 +112,9 @@ final class AppModel: ObservableObject {
     let backups: BackupController
     let settings: SettingsStore
     let scheduler: BackupScheduler
+    let statusCenter: MenuBarStatusCenter
+    private var fullDiskAccessNotified = false
+    private let notifier: UserNotificationNotifier
     private var observers: [NSObjectProtocol] = []
     private var cancellables: Set<AnyCancellable> = []
 
@@ -120,12 +123,11 @@ final class AppModel: ObservableObject {
         AppLog.shared.log(.info, "app", "iPhone Backup Helper started")
         let settings = SettingsStore()
         let monitor = DeviceMonitor()
+        let notifier = UserNotificationNotifier()
         let backups = BackupController(
-            notifier: FilteringNotifier(
-                base: UserNotificationNotifier(), preferences: settings.notificationPreferences),
+            notifier: notifier,
             history: BackupHistoryStore(),
             passcodeWaitProvider: { [settings] udid in settings.settings(for: udid).passcodeWaitSeconds })
-        backups.onFinished = { [monitor] in monitor.refreshBackupFolderSoon() }
         backups.deviceLookup = { [monitor] udid in monitor.devices.first { $0.udid == udid } }
         let folder = BackupFolder()
         let scheduler = BackupScheduler(
@@ -136,11 +138,18 @@ final class AppModel: ObservableObject {
             macState: { MacState.current(backupRoot: folder.root) },
             awakeKeeper: WindowAwakeKeeper(),
             keepAwakeEnabled: { [settings] in settings.general.keepAwakeDuringWindows })
+        backups.onFinished = { [monitor, weak scheduler] in
+            monitor.refreshBackupFolderSoon()
+            scheduler?.evaluate() // the ✓ state follows a finished backup at once
+        }
         monitor.onBackupFolderMissing = { [weak backups] udid in backups?.backupFolderMissing(udid: udid) }
         self.settings = settings
         self.monitor = monitor
         self.backups = backups
         self.scheduler = scheduler
+        self.notifier = notifier
+        self.statusCenter = MenuBarStatusCenter(
+            monitor: monitor, backups: backups, scheduler: scheduler, settings: settings)
         AppDelegate.model = self
 
         WindowCoordinator.shared.configure(
@@ -150,6 +159,15 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 WindowCoordinator.shared.configure(mode: general.appMode, showDockIcon: general.showDockIcon)
                 scheduler?.evaluate() // e.g. "keep the Mac awake" toggled
+            }
+        }.store(in: &cancellables)
+
+        // One notification per launch when Full Disk Access turns out to be missing (needs the user).
+        monitor.$diskAccess.sink { [weak self] access in
+            Task { @MainActor [weak self] in
+                guard access == .denied, let self, !self.fullDiskAccessNotified else { return }
+                self.fullDiskAccessNotified = true
+                self.notifier.fullDiskAccessMissing()
             }
         }.store(in: &cancellables)
 

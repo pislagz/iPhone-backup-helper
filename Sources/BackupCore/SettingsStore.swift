@@ -17,19 +17,6 @@ struct SettingsFile: Codable, Equatable {
     }
 }
 
-/// Thread-safe copy of the notification toggles, so notifiers (not bound to the main actor) can read them.
-public final class NotificationPreferences: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current: GeneralSettings
-
-    public init(_ initial: GeneralSettings = GeneralSettings()) { current = initial }
-
-    public var value: GeneralSettings {
-        get { lock.lock(); defer { lock.unlock() }; return current }
-        set { lock.lock(); current = newValue; lock.unlock() }
-    }
-}
-
 /// Persists per-device and general settings as JSON in Application Support.
 @MainActor
 public final class SettingsStore: ObservableObject {
@@ -37,12 +24,10 @@ public final class SettingsStore: ObservableObject {
     @Published public var general: GeneralSettings {
         didSet {
             guard general != oldValue else { return }
-            notificationPreferences.value = general
             save()
         }
     }
 
-    public let notificationPreferences: NotificationPreferences
     public let fileURL: URL?
     private let clock: () -> Date
 
@@ -64,7 +49,6 @@ public final class SettingsStore: ObservableObject {
         }
         devices = file.devices
         general = file.general
-        notificationPreferences = NotificationPreferences(file.general)
         if stamped { save() }
     }
 
@@ -121,32 +105,5 @@ public final class SettingsStore: ObservableObject {
         } catch {
             AppLog.shared.log(.error, "settings", "could not save settings: \(error)")
         }
-    }
-}
-
-/// Notifier decorator that honours the notification toggles.
-public final class FilteringNotifier: BackupNotifying {
-    private let base: BackupNotifying
-    private let preferences: NotificationPreferences
-
-    public init(base: BackupNotifying, preferences: NotificationPreferences) {
-        self.base = base
-        self.preferences = preferences
-    }
-
-    public func backupStarted(deviceName: String) {
-        if preferences.value.notifyStarted { base.backupStarted(deviceName: deviceName) }
-    }
-
-    public func backupNeedsPasscode(deviceName: String) {
-        if preferences.value.notifyNeedsPasscode { base.backupNeedsPasscode(deviceName: deviceName) }
-    }
-
-    public func backupFinished(deviceName: String, duration: TimeInterval, bytes: Int64) {
-        if preferences.value.notifyFinished { base.backupFinished(deviceName: deviceName, duration: duration, bytes: bytes) }
-    }
-
-    public func backupFailed(deviceName: String, reason: String) {
-        if preferences.value.notifyFailed { base.backupFailed(deviceName: deviceName, reason: reason) }
     }
 }

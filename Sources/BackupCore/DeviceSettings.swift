@@ -180,10 +180,8 @@ public struct DeviceSettings: Codable, Equatable, Sendable {
 
 /// App-wide settings (General tab). Launch at login is not stored here: SMAppService owns that state.
 public struct GeneralSettings: Codable, Equatable, Sendable {
-    public var notifyStarted: Bool
-    public var notifyNeedsPasscode: Bool
-    public var notifyFinished: Bool
-    public var notifyFailed: Bool
+    /// Show the one-line reminder under the menu-bar icon (passcode, Trust, blocked backups).
+    public var showPasscodeReminder: Bool
     /// Keep the app's Dock icon (regular activation policy) permanently. Off by default: the app is
     /// a menu-bar app and only shows a Dock icon while one of its windows is open.
     public var showDockIcon: Bool
@@ -196,17 +194,13 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     public var keepAwakeDuringWindows: Bool
 
     public init(
-        notifyStarted: Bool = false, notifyNeedsPasscode: Bool = true,
-        notifyFinished: Bool = true, notifyFailed: Bool = true,
+        showPasscodeReminder: Bool = true,
         showDockIcon: Bool = false,
         appMode: AppMode = .menuBar,
         suppressHiddenIconNotice: Bool = false,
         keepAwakeDuringWindows: Bool = true
     ) {
-        self.notifyStarted = notifyStarted
-        self.notifyNeedsPasscode = notifyNeedsPasscode
-        self.notifyFinished = notifyFinished
-        self.notifyFailed = notifyFailed
+        self.showPasscodeReminder = showPasscodeReminder
         self.showDockIcon = showDockIcon
         self.appMode = appMode
         self.suppressHiddenIconNotice = suppressHiddenIconNotice
@@ -214,17 +208,14 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case notifyStarted, notifyNeedsPasscode, notifyFinished, notifyFailed, showDockIcon, appMode, suppressHiddenIconNotice
+        case showPasscodeReminder, showDockIcon, appMode, suppressHiddenIconNotice
         case keepAwakeDuringWindows
     }
 
     public init(from decoder: Decoder) throws {
         let d = GeneralSettings()
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { self = d; return }
-        notifyStarted = (try? c.decodeIfPresent(Bool.self, forKey: .notifyStarted)) ?? d.notifyStarted
-        notifyNeedsPasscode = (try? c.decodeIfPresent(Bool.self, forKey: .notifyNeedsPasscode)) ?? d.notifyNeedsPasscode
-        notifyFinished = (try? c.decodeIfPresent(Bool.self, forKey: .notifyFinished)) ?? d.notifyFinished
-        notifyFailed = (try? c.decodeIfPresent(Bool.self, forKey: .notifyFailed)) ?? d.notifyFailed
+        showPasscodeReminder = (try? c.decodeIfPresent(Bool.self, forKey: .showPasscodeReminder)) ?? d.showPasscodeReminder
         showDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showDockIcon)) ?? d.showDockIcon
         appMode = (try? c.decodeIfPresent(AppMode.self, forKey: .appMode)) ?? d.appMode
         suppressHiddenIconNotice = (try? c.decodeIfPresent(Bool.self, forKey: .suppressHiddenIconNotice)) ?? d.suppressHiddenIconNotice

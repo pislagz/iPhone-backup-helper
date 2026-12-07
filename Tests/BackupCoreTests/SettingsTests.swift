@@ -59,10 +59,12 @@ final class DeviceSettingsTests: XCTestCase {
     }
 
     func testGeneralSettingsAreTolerant() throws {
-        let general = try JSONDecoder().decode(GeneralSettings.self, from: Data(#"{"notifyFailed": false, "notifyStarted": "x"}"#.utf8))
-        XCTAssertFalse(general.notifyFailed)
-        XCTAssertEqual(general.notifyStarted, GeneralSettings().notifyStarted)
-        XCTAssertTrue(general.notifyFinished)
+        // Old files still carry the removed notification toggles: ignored.
+        let general = try JSONDecoder().decode(GeneralSettings.self, from: Data(#"{"notifyFailed": false, "showPasscodeReminder": "x"}"#.utf8))
+        XCTAssertEqual(general.showPasscodeReminder, GeneralSettings().showPasscodeReminder)
+        XCTAssertTrue(GeneralSettings().showPasscodeReminder, "on by default")
+        let off = try JSONDecoder().decode(GeneralSettings.self, from: Data(#"{"showPasscodeReminder": false}"#.utf8))
+        XCTAssertFalse(off.showPasscodeReminder)
     }
 }
 
@@ -89,13 +91,12 @@ final class SettingsStoreTests: XCTestCase {
         var settings = DeviceSettings(enabled: true)
         settings.minBatteryPercent = 15
         store.update("A", settings)
-        store.general.notifyStarted = true
+        store.general.showPasscodeReminder = false
 
         let reloaded = SettingsStore(fileURL: file)
         XCTAssertEqual(reloaded.settings(for: "A").minBatteryPercent, 15)
         XCTAssertTrue(reloaded.settings(for: "A").enabled)
-        XCTAssertTrue(reloaded.general.notifyStarted)
-        XCTAssertTrue(reloaded.notificationPreferences.value.notifyStarted)
+        XCTAssertFalse(reloaded.general.showPasscodeReminder)
     }
 
     func testForgetRemovesSettings() {
@@ -204,42 +205,5 @@ final class SettingsStoreTests: XCTestCase {
         let store = SettingsStore(fileURL: nil)
         store.update("A", DeviceSettings(enabled: true))
         XCTAssertTrue(store.settings(for: "A").enabled)
-    }
-}
-
-final class FilteringNotifierTests: XCTestCase {
-    private final class Recorder: BackupNotifying {
-        var events: [String] = []
-        func backupStarted(deviceName: String) { events.append("started") }
-        func backupNeedsPasscode(deviceName: String) { events.append("passcode") }
-        func backupFinished(deviceName: String, duration: TimeInterval, bytes: Int64) { events.append("finished") }
-        func backupFailed(deviceName: String, reason: String) { events.append("failed") }
-    }
-
-    private func fire(_ notifier: BackupNotifying) {
-        notifier.backupStarted(deviceName: "d")
-        notifier.backupNeedsPasscode(deviceName: "d")
-        notifier.backupFinished(deviceName: "d", duration: 1, bytes: 1)
-        notifier.backupFailed(deviceName: "d", reason: "r")
-    }
-
-    func testDefaultsSkipOnlyTheStartedNotification() {
-        let recorder = Recorder()
-        fire(FilteringNotifier(base: recorder, preferences: NotificationPreferences()))
-        XCTAssertEqual(recorder.events, ["passcode", "finished", "failed"])
-    }
-
-    func testEveryToggleIsRespectedAndLive() {
-        let recorder = Recorder()
-        let preferences = NotificationPreferences(GeneralSettings(
-            notifyStarted: true, notifyNeedsPasscode: false, notifyFinished: false, notifyFailed: false))
-        let notifier = FilteringNotifier(base: recorder, preferences: preferences)
-        fire(notifier)
-        XCTAssertEqual(recorder.events, ["started"])
-
-        recorder.events = []
-        preferences.value = GeneralSettings(notifyStarted: false, notifyNeedsPasscode: true, notifyFinished: true, notifyFailed: true)
-        fire(notifier)
-        XCTAssertEqual(recorder.events, ["passcode", "finished", "failed"])
     }
 }

@@ -8,7 +8,7 @@ A lightweight macOS menu-bar app (an iMazing Mini alternative) that makes local 
 - **Fully offline:** the app never sends packets to the internet. Only the usbmuxd Unix socket `/var/run/usbmuxd` and the LAN connection to the phone that usbmuxd sets up. No URLSession/HTTP, no updater, analytics, crash reporting or remote config. Do not build/ship libcurl or ideviceactivation. Any direct IP connect must be restricted to loopback/link-local/RFC1918/ULA in code. A CI check enforces this.
 - **Self-contained:** no Homebrew at runtime. libplist, libimobiledevice-glue, libusbmuxd, libimobiledevice and the TLS library are built from source (pinned versions/commits) as universal (arm64+x86_64) dylibs, placed in `Contents/Frameworks`, rpath-linked and signed with the app. Ship their license texts.
 - **Licensing:** libimobiledevice & co. are LGPL-2.1 — link dynamically. Do NOT copy code from libimobiledevice's `tools/` (GPL, e.g. idevicebackup2.c); write our own backup driver in Swift against the library's mobilebackup2 API, using the protocol knowledge only.
-- **Passcode on every backup** (iOS 16.1+): unavoidable. Flow: notify "Unlock your iPhone to back up", wait (configurable, default 5 min), then time out and retry later in the window.
+- **Passcode on every backup** (iOS 16.1+): unavoidable. Flow: one-line popover under the menu-bar icon ("Enter the passcode on <device> …", no macOS notification), wait (configurable, default 5 min), then time out and retry later in the window.
 - Minimum macOS 13 Ventura (MenuBarExtra, SMAppService). iOS: whatever mobilebackup2 supports.
 
 ## Tech
