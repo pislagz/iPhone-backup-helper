@@ -168,8 +168,12 @@ private struct DeviceSettingsView: View {
         Form {
             Section {
                 Toggle("Back up automatically", isOn: $settings.enabled)
-                Text("The iPhone will ask for its passcode on its screen when the backup starts. A locked iPhone doesn't stop a backup from starting.")
+                Text("The iPhone will ask for its passcode on its screen when the backup starts.")
                     .font(.caption).foregroundStyle(.secondary)
+                if !settings.enabled {
+                    Text("Automatic backups are off, so the schedule and conditions below don't apply. You can still use Back up now.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             } header: {
                 Text(device.name)
             }
@@ -207,6 +211,7 @@ private struct DeviceSettingsView: View {
                     value: $settings.minIntervalHours, in: 0...720)
                 Text("Backups made in Finder count too.").font(.caption).foregroundStyle(.secondary)
             }
+            .disabled(!settings.enabled)
 
             Section("Conditions") {
                 Picker("Connection", selection: $settings.connectionPolicy) {
@@ -229,6 +234,7 @@ private struct DeviceSettingsView: View {
                     settings.minFreeDiskGB == 0 ? "Minimum free disk space: none" : "Minimum free disk space: \(settings.minFreeDiskGB) GB",
                     value: $settings.minFreeDiskGB, in: 0...2_000, step: 5)
             }
+            .disabled(!settings.enabled)
 
             Section("Passcode and retries") {
                 Stepper(
@@ -237,6 +243,7 @@ private struct DeviceSettingsView: View {
                 Stepper(
                     "Retry after a failed attempt: \(settings.retryIntervalMinutes) min",
                     value: $settings.retryIntervalMinutes, in: 1...DeviceSettings.maxRetryIntervalMinutes)
+                    .disabled(!settings.enabled)
                 Text("Retries continue while the backup is still due: inside the time window, until one succeeds.").font(.caption).foregroundStyle(.secondary)
             }
 
