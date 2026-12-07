@@ -109,7 +109,11 @@ private struct GeneralSettingsView: View {
                     ? "Click the menu-bar icon for the device list; right-click it for Settings and Quit. Opening the app from Applications shows Settings. If the notch hides the icon, use Windows mode."
                     : "No menu-bar icon. The Dock icon stays; opening the app or clicking the Dock icon shows the device window. Closing windows keeps the app (and its backups) running; quit with Quit or ⌘Q.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("Show icon in Dock", isOn: $store.general.showDockIcon)
+                // Windows mode always has a Dock icon: show the switch as on and locked; the stored
+                // menu-bar preference (off by default) is kept for when the user switches back.
+                Toggle("Show icon in Dock", isOn: Binding(
+                    get: { store.general.appMode == .windows || store.general.showDockIcon },
+                    set: { if store.general.appMode != .windows { store.general.showDockIcon = $0 } }))
                     .disabled(store.general.appMode == .windows)
                 Text(store.general.appMode == .windows
                     ? "Always on in Windows mode."
@@ -131,7 +135,22 @@ private struct GeneralSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                DisclosureGroup("Advanced", isExpanded: $showAdvanced) { AdvancedInfoView() }
+                // A plain button instead of DisclosureGroup: inside a grouped Form on macOS the
+                // DisclosureGroup header did not react to clicks.
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { showAdvanced.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(showAdvanced ? 90 : 0))
+                        Text("Advanced")
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if showAdvanced { AdvancedInfoView() }
             }
         }
         .formStyle(.grouped)
