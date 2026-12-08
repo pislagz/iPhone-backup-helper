@@ -224,4 +224,31 @@ final class MenuBarStatusTests: XCTestCase {
         let b = make([device(job: job(.waitingForPasscode, started: local("2026-12-07 21:03")))]).reminders[0].key
         XCTAssertNotEqual(a, b)
     }
+
+    // MARK: Summary under the title
+
+    func testOneDeviceShowsOnlyGlobalProblemsUnderTheTitle() {
+        let backedUp = make([device(day: done, last: local("2026-12-07 20:30"))])
+        XCTAssertEqual(backedUp.summary, "All backed up")
+        XCTAssertNil(backedUp.panelSummary(deviceCount: 1), "the row already says it")
+
+        let backingUp = make([device(job: job(.transferring, fraction: 0.4))])
+        XCTAssertNil(backingUp.panelSummary(deviceCount: 1))
+
+        let overdue = make([device(overdue: OverdueStatus(behind: 2, since: nil))])
+        XCTAssertEqual(overdue.summary, "1 overdue")
+        XCTAssertNil(overdue.panelSummary(deviceCount: 1))
+
+        let fda = make([device(overdue: OverdueStatus(behind: 2, since: nil))], fda: true)
+        XCTAssertEqual(fda.panelSummary(deviceCount: 1), "Full Disk Access needed")
+
+        let full = BackupResult(kind: .diskFull, finishedAt: now, duration: 1)
+        XCTAssertEqual(make([device(result: full)]).panelSummary(deviceCount: 1), "Disk full: Paweł's iPhone")
+    }
+
+    func testSeveralDevicesShowTheWholeSummary() {
+        let s = make([device("A", day: done, last: local("2026-12-07 20:30")), device("B")])
+        XCTAssertEqual(s.panelSummary(deviceCount: 2), "1 of 2 backed up today")
+        XCTAssertNil(s.panelSummary(deviceCount: 0))
+    }
 }

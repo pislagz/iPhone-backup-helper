@@ -103,6 +103,18 @@ public struct MenuBarSnapshot: Equatable, Sendable {
     public var tooltip: [String]
     /// Candidates for the one-line popover, best first.
     public var reminders: [Reminder]
+    /// The part of `summary` about problems the device rows don't show (Full Disk Access missing, disk full).
+    public var globalSummary: String? = nil
+
+    /// The line under the title of the device panel. With several devices it is the whole summary; with
+    /// one device only a global problem (the row already says everything else); none without devices.
+    public func panelSummary(deviceCount: Int) -> String? {
+        switch deviceCount {
+        case 0: return nil
+        case 1: return globalSummary
+        default: return summary
+        }
+    }
 
     public static let empty = MenuBarSnapshot(icon: .plain, summary: nil, tooltip: [], reminders: [])
 }
@@ -126,6 +138,7 @@ public enum MenuBarStatus {
 
         let icon: MenuBarIconKind
         var summary: String?
+        var globalSummary: String?
         if let first = passcode.first {
             icon = .passcode
             summary = "Waiting for passcode on " + names(passcode, first)
@@ -146,6 +159,8 @@ public enum MenuBarStatus {
             if let first = needsAction.first { parts.append("Disk full: \(first.name)") }
             if !overdue.isEmpty { parts.append("\(overdue.count) overdue") }
             summary = parts.joined(separator: " · ")
+            let global = parts.filter { !$0.hasSuffix(" overdue") }
+            globalSummary = global.isEmpty ? nil : global.joined(separator: " · ")
         } else if !done.isEmpty {
             icon = (scheduled.count >= 2 && done.count == scheduled.count) ? .doneAll : .done
             summary = done.count == scheduled.count ? "All backed up" : "\(done.count) of \(scheduled.count) backed up today"
@@ -162,7 +177,7 @@ public enum MenuBarStatus {
         return MenuBarSnapshot(
             icon: icon, summary: summary,
             tooltip: devices.map { tooltipLine($0, now: now, calendar: calendar, locale: locale) },
-            reminders: reminders(devices))
+            reminders: reminders(devices), globalSummary: globalSummary)
     }
 
     // MARK: Reminders

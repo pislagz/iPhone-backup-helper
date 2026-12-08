@@ -119,3 +119,8 @@ Things I decided myself (everything else follows your list):
 - **Row (pp, 22:44-22:52):** Cancel / Stop are inline in the row, not in any menu (the right-click, main and Dock menus are as before the task). Pending line: grey status text, mm:ss countdown of the 15 minutes, underlined primary-colour "Cancel" link; orange only for "Enter passcode on iPhone…" / "Tap Trust on iPhone". Running backup: the existing bar plus a round xmark.circle.fill stop button, the grey progress text unchanged below. Queued rows: no icon, same Cancel link. No emoji or leading icon on these lines.
 - **"N min left"** = remaining time rounded up, "<1 min left" below 60 s; "retrying in m:ss" rounds up.
 - **Bottom bar / Quit / Show Log:** as specified. The popover's ⌘Q shortcut went with the Quit button (⌘Q still works from the app menu in Windows mode). The Settings Quit button is below Advanced.
+
+## Gear in the title row, no bottom bar (2026-12-08)
+- The bottom bar and its divider are gone; Settings is a borderless gear (gearshape, 15 pt, secondary colour, primary on hover) at the right end of the title row. The Windows-mode device window shares the same view, so it gets the same gear (the app menu's Settings… stays as the menu item, not a window control).
+- Summary rule is `MenuBarSnapshot.panelSummary(deviceCount:)` (unit-tested): 2+ devices: the whole summary under the title; 1 device: only `globalSummary` (Full Disk Access needed, Disk full: …), because overdue / backing up / pending / backed up are in the row; no devices: nothing (the banners and the empty-state text cover it). Small grey, orange only for the attention state (as before).
+- Disk full counts as "global" for the one-device case as pp specified, even though the row also shows its own message.

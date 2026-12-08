@@ -14,8 +14,22 @@ struct MenuContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("iPhone Backup Helper")
-                .font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("iPhone Backup Helper")
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    GearButton { openSettings() }
+                }
+                if let summary = statusCenter.snapshot.panelSummary(deviceCount: monitor.devices.count) {
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(statusCenter.snapshot.icon == .attention ? Color.orange : Color.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(summary)
+                }
+            }
 
             if !monitor.usbmuxAvailable {
                 Banner(
@@ -51,26 +65,29 @@ struct MenuContentView: View {
                     if device.id != monitor.devices.last?.id { Divider() }
                 }
             }
-
-            Divider()
-            // Bottom bar: the summary on the left (one line), Open Settings… on the right.
-            HStack(spacing: 8) {
-                if let summary = statusCenter.snapshot.summary {
-                    Text(summary)
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(statusCenter.snapshot.icon == .attention ? Color.orange : Color.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(summary)
-                }
-                Spacer(minLength: 8)
-                Button("Open Settings…") { openSettings() }
-                    .fixedSize()
-            }
         }
         .padding(12)
         .modifier(SizeModifier(style: style))
         .onAppear { monitor.recheckBackupFolders() }
+    }
+}
+
+/// Borderless gear that opens Settings; tints on hover like other borderless icon buttons.
+private struct GearButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "gearshape")
+                .font(.system(size: 15))
+                .foregroundStyle(hovering ? Color.primary : Color.secondary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Settings…")
+        .accessibilityLabel("Settings…")
     }
 }
 
