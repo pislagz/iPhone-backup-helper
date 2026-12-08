@@ -149,8 +149,9 @@ struct DeviceRowView: View {
         }
     }
 
-    /// Phone icon with this device's own badge. Re-evaluated every minute (midnight reset); fast ticks
-    /// only while this device is backing up.
+    /// Phone icon with this device's own badge. Re-evaluated every minute (midnight reset); while this
+    /// device is backing up, the spinner arc is overlaid and turned by an animation timeline (nothing
+    /// animates otherwise).
     private var deviceIcon: some View {
         let input = status ?? DeviceStatusInput(
             udid: device.udid, name: device.name, reachable: device.isReachable, lastBackup: device.lastBackup,
@@ -159,18 +160,13 @@ struct DeviceRowView: View {
         func icon(at date: Date) -> some View {
             let state = DeviceIconState.make(input, fullDiskAccessDenied: fullDiskAccessDenied, now: date)
             return Image(nsImage: RowIconRenderer.image(
-                tablet: device.isTablet, badge: state.badge, dimmed: state.dimmed,
-                dark: colorScheme == .dark, frame: animated ? StatusIconStyle.frame(at: date) : 0))
+                tablet: device.isTablet, badge: state.badge, dimmed: state.dimmed, dark: colorScheme == .dark))
+                .overlay { if animated && state.badge == .backingUp { SpinnerArc(color: colorScheme == .dark ? .white : .black) } }
                 .frame(width: 28)
                 .help(state.tooltip)
         }
         return Group {
-            if animated {
-                // Ticks on the wall-clock boundaries, like the menu-bar icon's timer.
-                TimelineView(SpinnerTickSchedule()) { context in icon(at: context.date) }
-            } else {
-                TimelineView(.periodic(from: .now, by: 60)) { context in icon(at: context.date) }
-            }
+            TimelineView(.periodic(from: .now, by: 60)) { context in icon(at: context.date) }
         }
     }
 
@@ -333,10 +329,26 @@ struct LinkButton: View {
     }
 }
 
-/// Timeline entries on the spinner's tick boundaries (`SpinnerClock`), so every spinning icon changes
-/// frame at the same moments.
-struct SpinnerTickSchedule: TimelineSchedule {
-    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
-        AnySequence(sequence(first: startDate) { SpinnerClock.nextTick(after: $0) })
+/// The bright arc of the row's spinner, laid over the icon image (whose faint ring is already drawn).
+/// Its angle is the wall-clock phase (`SpinnerClock`), redrawn every display frame by `TimelineView(.animation)`;
+/// it exists only while the device is backing up.
+struct SpinnerArc: View {
+    let color: Color
+
+    var body: some View {
+        let scale = RowIconRenderer.size.width / SpinnerStyle.iconSize.width
+        let radius = SpinnerStyle.radius * scale
+        let height = SpinnerStyle.iconSize.height
+        TimelineView(.animation) { context in
+            Circle()
+                .trim(from: 0, to: SpinnerStyle.arcSweep / 360)
+                .stroke(color, style: StrokeStyle(lineWidth: SpinnerStyle.arcWidth * scale, lineCap: .round))
+                // Circle trims start at 3 o'clock; the arc starts at 12 o'clock and turns clockwise.
+                .rotationEffect(.degrees(-90 + SpinnerClock.angle(at: context.date)))
+                .frame(width: radius * 2, height: radius * 2)
+                .position(x: SpinnerStyle.center.x * scale, y: (height - SpinnerStyle.center.y) * scale)
+        }
+        .frame(width: RowIconRenderer.size.width, height: RowIconRenderer.size.height)
+        .allowsHitTesting(false)
     }
 }

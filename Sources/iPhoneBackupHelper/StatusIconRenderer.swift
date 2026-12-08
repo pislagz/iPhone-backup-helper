@@ -1,12 +1,18 @@
 import AppKit
 import BackupCore
 
-/// The "backing up" badge is a small spinner ring; its frame comes from the wall clock (`SpinnerClock`),
-/// so the menu-bar icon and all device rows turn in step.
-enum StatusIconStyle {
-    static var tickInterval: TimeInterval { SpinnerClock.tickInterval }
-    static var frames: Int { SpinnerClock.frames }
-    static func frame(at date: Date) -> Int { SpinnerClock.frame(at: date) }
+/// Geometry of the "backing up" spinner (20×18 pt icon space): a faint ring is part of the static image;
+/// the bright arc is drawn separately and rotated (a Core Animation layer in the menu bar, a SwiftUI
+/// overlay in the rows), both driven by `SpinnerClock`.
+enum SpinnerStyle {
+    static let radius: CGFloat = 3
+    static let ringWidth: CGFloat = 1.2
+    static let arcWidth: CGFloat = 1.4
+    /// Length of the bright arc in degrees.
+    static let arcSweep: Double = 100
+    /// Centre of the badge, measured from the bottom-left corner of the 20×18 icon.
+    static let center = NSPoint(x: 15, y: 5)
+    static let iconSize = NSSize(width: 20, height: 18)
 }
 
 /// Draws the menu-bar icon: a monochrome phone glyph plus a badge in the bottom-right corner. It is not a
@@ -16,19 +22,17 @@ enum StatusIconRenderer {
     private struct Key: Hashable {
         var kind: String
         var dark: Bool
-        var frame: Int
     }
 
     private static var cache: [Key: NSImage] = [:]
     private static let size = NSSize(width: 20, height: 18)
     private static let dimmedAlpha: CGFloat = 0.45
 
-    static func image(kind: MenuBarIconKind, dark: Bool, frame: Int) -> NSImage {
-        let frame = kind == .backingUp ? frame % StatusIconStyle.frames : 0
-        let key = Key(kind: String(describing: kind), dark: dark, frame: frame)
+    static func image(kind: MenuBarIconKind, dark: Bool) -> NSImage {
+        let key = Key(kind: String(describing: kind), dark: dark)
         if let cached = cache[key] { return cached }
         let image = NSImage(size: size, flipped: false) { rect in
-            draw(kind: kind, color: dark ? .white : .black, frame: frame, in: rect)
+            draw(kind: kind, color: dark ? .white : .black, in: rect)
             return true
         }
         image.isTemplate = false
@@ -36,7 +40,7 @@ enum StatusIconRenderer {
         return image
     }
 
-    private static func draw(kind: MenuBarIconKind, color: NSColor, frame: Int, in rect: NSRect) {
+    private static func draw(kind: MenuBarIconKind, color: NSColor, in rect: NSRect) {
         let dimmed: Bool
         switch kind {
         case .off, .passcode, .attention: dimmed = true
@@ -48,12 +52,13 @@ enum StatusIconRenderer {
             phone.draw(at: origin, from: .zero, operation: .sourceOver, fraction: phoneAlpha)
         }
 
-        drawBadge(kind: kind, color: color, frame: frame, in: rect)
+        drawBadge(kind: kind, color: color, in: rect)
     }
 
     /// Draws the badge of `kind` in the bottom-right corner of a 20×18 pt coordinate space (the knockout
     /// clears the phone behind it). Shared by the menu-bar icon and the device rows. `plain`/`off`: nothing.
-    static func drawBadge(kind: MenuBarIconKind, color: NSColor, frame: Int, in rect: NSRect) {
+    /// `backingUp` draws only the faint ring; the rotating arc is added by the caller.
+    static func drawBadge(kind: MenuBarIconKind, color: NSColor, in rect: NSRect) {
         // Badge centre, bottom-right.
         let wide = kind == .doneAll
         let center = NSPoint(x: rect.maxX - (wide ? 6.5 : 5), y: 5)
@@ -67,7 +72,7 @@ enum StatusIconRenderer {
             symbolCentered("exclamationmark", pointSize: 8.5, weight: .heavy, color: color, at: center)
         case .backingUp:
             knockout(around: center, width: 9, height: 9)
-            drawSpinner(color: color, center: center, step: frame)
+            drawSpinnerRing(color: color, center: center)
         case .done:
             knockout(around: center, width: 9, height: 9)
             drawCheck(color: color, center: center)
@@ -101,19 +106,12 @@ enum StatusIconRenderer {
         path.stroke()
     }
 
-    private static func drawSpinner(color: NSColor, center: NSPoint, step: Int) {
-        let radius: CGFloat = 3
+    private static func drawSpinnerRing(color: NSColor, center: NSPoint) {
+        let radius = SpinnerStyle.radius
         let ring = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-        ring.lineWidth = 1.2
+        ring.lineWidth = SpinnerStyle.ringWidth
         color.withAlphaComponent(0.3).setStroke()
         ring.stroke()
-        let start = 90 - CGFloat(step) * 45
-        let arc = NSBezierPath()
-        arc.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: start - 100, clockwise: true)
-        arc.lineWidth = 1.4
-        arc.lineCapStyle = .round
-        color.setStroke()
-        arc.stroke()
     }
 
     static func symbol(_ name: String, pointSize: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSImage? {
@@ -160,7 +158,6 @@ enum RowIconRenderer {
         var badge: DeviceBadge?
         var dimmed: Bool
         var dark: Bool
-        var frame: Int
     }
 
     private static var cache: [Key: NSImage] = [:]
@@ -172,9 +169,8 @@ enum RowIconRenderer {
     /// Size in points, to give the SwiftUI frame.
     static var size: NSSize { NSSize(width: logical.width * scale, height: logical.height * scale) }
 
-    static func image(tablet: Bool, badge: DeviceBadge?, dimmed: Bool, dark: Bool, frame: Int) -> NSImage {
-        let frame = badge == .backingUp ? frame % StatusIconStyle.frames : 0
-        let key = Key(tablet: tablet, badge: badge, dimmed: dimmed, dark: dark, frame: frame)
+    static func image(tablet: Bool, badge: DeviceBadge?, dimmed: Bool, dark: Bool) -> NSImage {
+        let key = Key(tablet: tablet, badge: badge, dimmed: dimmed, dark: dark)
         if let cached = cache[key] { return cached }
         let image = NSImage(size: size, flipped: false) { _ in
             let transform = NSAffineTransform()
@@ -188,7 +184,7 @@ enum RowIconRenderer {
             }
             if let badge {
                 StatusIconRenderer.drawBadge(
-                    kind: badge.iconKind, color: badge == .attention ? .systemOrange : color, frame: frame, in: rect)
+                    kind: badge.iconKind, color: badge == .attention ? .systemOrange : color, in: rect)
             }
             return true
         }

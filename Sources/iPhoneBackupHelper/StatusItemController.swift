@@ -14,7 +14,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     // Icon state (rendered by StatusIconRenderer from the snapshot of BackupCore).
     private var snapshot = MenuBarSnapshot.empty
-    private var animationTimer: Timer?
+    /// The rotating arc of the "backing up" spinner, a layer on the button (present only while backing up).
+    private var spinnerLayer: CAShapeLayer?
+    private var frameObserver: NSObjectProtocol?
     private var appearanceObservation: NSKeyValueObservation?
     private var cancellables: Set<AnyCancellable> = []
 
@@ -36,6 +38,13 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             button.target = self
             button.action = #selector(clicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            // The button gets its final size after layout: keep the spinner arc on the badge.
+            button.postsFrameChangedNotifications = true
+            frameObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: button, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.layoutSpinner() }
+            }
         }
 
         let content = MenuContentView(
@@ -80,35 +89,87 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         snapshot = new
         statusItem.button?.toolTip = new.tooltip.isEmpty ? "iPhone Backup Helper" : new.tooltip.joined(separator: "\n")
         renderIcon()
-        updateAnimationTimer()
         refreshReminder()
     }
 
     private func renderIcon() {
         guard let button = statusItem.button else { return }
         let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        button.image = StatusIconRenderer.image(
-            kind: snapshot.icon, dark: dark, frame: StatusIconStyle.frame(at: Date()))
+        button.image = StatusIconRenderer.image(kind: snapshot.icon, dark: dark)
+        if snapshot.icon == .backingUp {
+            startSpinner(on: button, dark: dark)
+        } else {
+            stopSpinner()
+        }
     }
 
-    /// Runs only while a backup is running, at a few ticks per second at most.
-    private func updateAnimationTimer() {
-        if snapshot.icon == .backingUp {
-            guard animationTimer == nil else { return }
-            // Fires on the wall-clock tick boundaries (no tolerance), the same ones the rows' frames come
-            // from, so the icon and the rows show the same frame at the same moment.
-            let timer = Timer(
-                fire: SpinnerClock.nextTick(after: Date()), interval: StatusIconStyle.tickInterval, repeats: true
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.renderIcon() }
-            }
-            timer.tolerance = 0
-            RunLoop.main.add(timer, forMode: .common)
-            animationTimer = timer
+    // MARK: Spinner (Core Animation)
+
+    /// Adds the bright arc as a layer above the static icon and lets Core Animation turn it (GPU, no
+    /// timer). The animation starts at the wall-clock phase (`SpinnerClock`), so it matches the rows.
+    private func startSpinner(on button: NSStatusBarButton, dark: Bool) {
+        button.wantsLayer = true
+        guard let host = button.layer else { return }
+        let layer: CAShapeLayer
+        if let existing = spinnerLayer {
+            layer = existing
         } else {
-            animationTimer?.invalidate()
-            animationTimer = nil
+            layer = CAShapeLayer()
+            layer.fillColor = nil
+            layer.lineCap = .round
+            layer.lineWidth = SpinnerStyle.arcWidth
+            layer.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "strokeColor": NSNull()]
+            host.addSublayer(layer)
+            spinnerLayer = layer
         }
+        // Follows the light/dark menu bar (the phone and ring are drawn in the same colour).
+        layer.strokeColor = (dark ? NSColor.white : NSColor.black).cgColor
+        layer.contentsScale = button.window?.backingScaleFactor ?? 2
+        layoutSpinner()
+        if layer.animation(forKey: "spin") == nil { addSpinAnimation(to: layer, flipped: button.isFlipped) }
+    }
+
+    private func addSpinAnimation(to layer: CAShapeLayer, flipped: Bool) {
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        // Positive rotation turns counter-clockwise in a y-up view and clockwise in a flipped one.
+        spin.fromValue = 0
+        spin.toValue = (flipped ? 1.0 : -1.0) * 2 * Double.pi
+        spin.duration = SpinnerClock.period
+        spin.repeatCount = .infinity
+        spin.timingFunction = CAMediaTimingFunction(name: .linear)
+        spin.isRemovedOnCompletion = false
+        // Start in the middle of the turn the wall clock says: same phase as the rows.
+        let phase = SpinnerClock.phase(at: Date()) * SpinnerClock.period
+        spin.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - phase
+        layer.add(spin, forKey: "spin")
+    }
+
+    /// Centres the arc layer on the badge (bottom right of the 20×18 pt icon, which the button centres).
+    private func layoutSpinner() {
+        guard let button = statusItem.button, let layer = spinnerLayer else { return }
+        let flipped = button.isFlipped
+        let radius = SpinnerStyle.radius
+        let origin = NSPoint(
+            x: (button.bounds.width - SpinnerStyle.iconSize.width) / 2,
+            y: (button.bounds.height - SpinnerStyle.iconSize.height) / 2)
+        let centerY = flipped ? SpinnerStyle.iconSize.height - SpinnerStyle.center.y : SpinnerStyle.center.y
+        layer.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+        layer.position = CGPoint(x: origin.x + SpinnerStyle.center.x, y: origin.y + centerY)
+        // The arc starts at 12 o'clock and extends clockwise.
+        let sweep = SpinnerStyle.arcSweep * Double.pi / 180
+        let path = CGMutablePath()
+        path.addArc(
+            center: CGPoint(x: radius, y: radius), radius: radius,
+            startAngle: flipped ? -Double.pi / 2 : Double.pi / 2,
+            endAngle: flipped ? -Double.pi / 2 + sweep : Double.pi / 2 - sweep,
+            clockwise: !flipped)
+        layer.path = path
+    }
+
+    private func stopSpinner() {
+        spinnerLayer?.removeAllAnimations()
+        spinnerLayer?.removeFromSuperlayer()
+        spinnerLayer = nil
     }
 
     // MARK: One-line popover
@@ -232,7 +293,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     /// Removes the icon from the menu bar.
     func remove() {
         removed = true
-        animationTimer?.invalidate()
+        stopSpinner()
+        if let frameObserver { NotificationCenter.default.removeObserver(frameObserver) }
+        frameObserver = nil
         hideTimer?.invalidate()
         reminderPanel.hide()
         cancellables.removeAll()

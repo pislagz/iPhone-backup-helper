@@ -4,29 +4,30 @@ import XCTest
 final class SpinnerClockTests: XCTestCase {
     private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSinceReferenceDate: seconds) }
 
-    func testFrameFollowsTheWallClockInQuarterSeconds() {
-        XCTAssertEqual(SpinnerClock.frame(at: at(0)), 0)
-        XCTAssertEqual(SpinnerClock.frame(at: at(0.249)), 0)
-        XCTAssertEqual(SpinnerClock.frame(at: at(0.25)), 1)
-        XCTAssertEqual(SpinnerClock.frame(at: at(1.75)), 7)
-        XCTAssertEqual(SpinnerClock.frame(at: at(2.0)), 0, "wraps after 8 frames")
-        XCTAssertEqual(SpinnerClock.frame(at: at(1_000_000.6)), SpinnerClock.frame(at: at(1_000_000.7)))
+    func testAngleIsContinuousAndTurnsOnceASecond() {
+        XCTAssertEqual(SpinnerClock.period, 1)
+        XCTAssertEqual(SpinnerClock.angle(at: at(0)), 0, accuracy: 1e-9)
+        XCTAssertEqual(SpinnerClock.angle(at: at(0.25)), 90, accuracy: 1e-9)
+        XCTAssertEqual(SpinnerClock.angle(at: at(0.5)), 180, accuracy: 1e-9)
+        XCTAssertEqual(SpinnerClock.angle(at: at(0.999)), 359.64, accuracy: 1e-6)
+        XCTAssertEqual(SpinnerClock.angle(at: at(7.0)), 0, accuracy: 1e-9, "wraps every second")
+        XCTAssertEqual(SpinnerClock.angle(at: at(7.1)), SpinnerClock.angle(at: at(0.1)), accuracy: 1e-6)
     }
 
-    func testEveryoneAskingAtTheSameMomentGetsTheSameFrame() {
+    func testPhaseIsTheAngleAsAFractionOfATurn() {
+        XCTAssertEqual(SpinnerClock.phase(at: at(12.75)), 0.75, accuracy: 1e-9)
+    }
+
+    func testEveryoneAskingAtTheSameMomentGetsTheSameAngle() {
         let moment = at(123_456.37)
-        XCTAssertEqual(SpinnerClock.frame(at: moment), SpinnerClock.frame(at: moment.addingTimeInterval(0.01)))
+        XCTAssertEqual(SpinnerClock.angle(at: moment), SpinnerClock.angle(at: moment))
     }
 
     func testDatesBeforeTheReferenceDateStayInRange() {
         for t in stride(from: -10.0, to: 0.0, by: 0.13) {
-            let frame = SpinnerClock.frame(at: at(t))
-            XCTAssertTrue((0..<SpinnerClock.frames).contains(frame))
+            let angle = SpinnerClock.angle(at: at(t))
+            XCTAssertTrue(angle >= 0 && angle < 360, "\(t) -> \(angle)")
         }
-    }
-
-    func testNextTickIsTheNextBoundary() {
-        XCTAssertEqual(SpinnerClock.nextTick(after: at(0.1)), at(0.25))
-        XCTAssertEqual(SpinnerClock.nextTick(after: at(0.25)), at(0.5))
+        XCTAssertEqual(SpinnerClock.phase(at: at(-0.25)), 0.75, accuracy: 1e-9)
     }
 }
