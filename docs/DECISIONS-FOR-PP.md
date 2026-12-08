@@ -124,3 +124,6 @@ Things I decided myself (everything else follows your list):
 - The bottom bar and its divider are gone; Settings is a borderless gear (gearshape, 15 pt, secondary colour, primary on hover) at the right end of the title row. The Windows-mode device window shares the same view, so it gets the same gear (the app menu's Settings… stays as the menu item, not a window control).
 - Summary rule is `MenuBarSnapshot.panelSummary(deviceCount:)` (unit-tested): 2+ devices: the whole summary under the title; 1 device: only `globalSummary` (Full Disk Access needed, Disk full: …), because overdue / backing up / pending / backed up are in the row; no devices: nothing (the banners and the empty-state text cover it). Small grey, orange only for the attention state (as before).
 - Disk full counts as "global" for the one-device case as pp specified, even though the row also shows its own message.
+
+## Device summary card in Settings (2026-12-08)
+- Extracted `LiveDeviceRow` (DeviceRowView wired to BackupController / BackupScheduler / MenuBarStatusCenter); the popover, the Windows-mode window and Settings › device all use it, so they cannot drift apart. The card is a header-less Section at the top of the device Form (grouped-form insets line it up with the other sections); the first section's device-name header was dropped.

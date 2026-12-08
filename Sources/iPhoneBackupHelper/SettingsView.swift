@@ -44,6 +44,7 @@ struct SettingsView: View {
                 if let device = monitor.devices.first(where: { $0.udid == udid }) {
                     DeviceSettingsView(
                         device: device,
+                        backups: model.backups, scheduler: model.scheduler, statusCenter: model.statusCenter,
                         settings: Binding(
                             get: { store.settings(for: udid) },
                             set: { store.update(udid, $0) }),
@@ -183,6 +184,9 @@ private struct GeneralSettingsView: View {
 
 private struct DeviceSettingsView: View {
     let device: DeviceState
+    @ObservedObject var backups: BackupController
+    @ObservedObject var scheduler: BackupScheduler
+    @ObservedObject var statusCenter: MenuBarStatusCenter
     @Binding var settings: DeviceSettings
     let onForget: () -> Void
     @State private var confirmForget = false
@@ -193,6 +197,12 @@ private struct DeviceSettingsView: View {
 
     var body: some View {
         Form {
+            // Summary card: the popover's device row (same view, same state, same backup).
+            Section {
+                LiveDeviceRow(device: device, backups: backups, scheduler: scheduler, statusCenter: statusCenter)
+                    .padding(.vertical, 4)
+            }
+
             Section {
                 Toggle("Back up automatically", isOn: $settings.enabled)
                 Text("The iPhone will ask for its passcode on its screen when the backup starts.")
@@ -201,8 +211,6 @@ private struct DeviceSettingsView: View {
                     Text("Automatic backups are off, so the schedule and conditions below don't apply. You can still use Back up now.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            } header: {
-                Text(device.name)
             }
 
             Section("Schedule") {

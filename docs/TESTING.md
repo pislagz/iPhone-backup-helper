@@ -179,3 +179,9 @@ Priority everywhere (icon, summary line): Passcode (or Trust) › Backing up ›
 - [ ] **Overlap with the schedule.** Set a window that opens in a few minutes, click Back up now on an unplugged phone, plug it in after the window opened: exactly one backup runs (check the log: one "attempt started"/"started" for the device) and afterwards neither a second scheduled run nor a pending line remains.
 - [ ] **Restart.** Quit and reopen during a pending backup: it is gone (not remembered); no message.
 - [ ] **Settings.** General › bottom: "Quit iPhone Backup Helper" button (tooltip warns when a backup runs; quitting then cancels it cleanly). General › Advanced: "Show Log" button with a one-line description.
+
+## 12. Summary card in Settings › device
+
+- [ ] Settings › Devices › (a device): at the top, above "Back up automatically", a card (a section without header text) shows the same row as the popover: phone icon with badge (dimmed only when not connected, badge bright, same tooltip), name (tail-truncated, never wraps), "model · iOS · Encrypted", battery and USB/Wi-Fi glyphs or "Not connected", the "Last backup: …" line and the "Next: … [Back up now]" line. The old section header with the device name is gone. No wrapping at the default window width; Back up now is the only bezel button in the card.
+- [ ] Live: with the card and the popover open together, start a backup in either: both show the same progress bar with the round stop button and "Backing up 42% · about 6 min left"; stopping in one stops the other (one job, no duplicates). Same for a pending backup ("Waiting for iPhone…   14:55  Cancel") and for the padlock / ✓ badge.
+- [ ] Unplug the phone: the card shows "Not connected" and a dimmed glyph; Back up now is still enabled and starts a pending backup. Colours as in the popover (grey info, orange only for passcode / Trust).

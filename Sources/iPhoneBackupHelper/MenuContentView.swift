@@ -48,20 +48,7 @@ struct MenuContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(monitor.devices) { device in
-                    DeviceRowView(
-                        device: device,
-                        job: backups.jobs[device.udid],
-                        result: backups.results[device.udid],
-                        queuePosition: backups.queuePosition(device.udid),
-                        pending: scheduler.pending[device.udid],
-                        didntBackUp: scheduler.didntBackUp[device.udid],
-                        scheduleText: scheduler.statusText(for: device.udid),
-                        overdue: scheduler.overdue[device.udid],
-                        status: statusCenter.inputs[device.udid],
-                        fullDiskAccessDenied: statusCenter.fullDiskAccessDenied,
-                        onBackUp: { scheduler.backUpNow(udid: device.udid) },
-                        onCancelPending: { scheduler.cancelPending(udid: device.udid) },
-                        onStop: { scheduler.stopBackup(udid: device.udid) })
+                    LiveDeviceRow(device: device, backups: backups, scheduler: scheduler, statusCenter: statusCenter)
                     if device.id != monitor.devices.last?.id { Divider() }
                 }
             }

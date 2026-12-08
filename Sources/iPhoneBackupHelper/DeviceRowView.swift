@@ -1,6 +1,33 @@
 import BackupCore
 import SwiftUI
 
+/// A device row wired to the live state (backups, scheduler, status). Used by the popover / device window
+/// and by the summary header of Settings › device, so both look and behave the same and act on the same
+/// backup.
+struct LiveDeviceRow: View {
+    let device: DeviceState
+    @ObservedObject var backups: BackupController
+    @ObservedObject var scheduler: BackupScheduler
+    @ObservedObject var statusCenter: MenuBarStatusCenter
+
+    var body: some View {
+        DeviceRowView(
+            device: device,
+            job: backups.jobs[device.udid],
+            result: backups.results[device.udid],
+            queuePosition: backups.queuePosition(device.udid),
+            pending: scheduler.pending[device.udid],
+            didntBackUp: scheduler.didntBackUp[device.udid],
+            scheduleText: scheduler.statusText(for: device.udid),
+            overdue: scheduler.overdue[device.udid],
+            status: statusCenter.inputs[device.udid],
+            fullDiskAccessDenied: statusCenter.fullDiskAccessDenied,
+            onBackUp: { scheduler.backUpNow(udid: device.udid) },
+            onCancelPending: { scheduler.cancelPending(udid: device.udid) },
+            onStop: { scheduler.stopBackup(udid: device.udid) })
+    }
+}
+
 struct DeviceRowView: View {
     let device: DeviceState
     let job: BackupJob?
