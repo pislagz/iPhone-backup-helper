@@ -156,14 +156,21 @@ struct DeviceRowView: View {
             udid: device.udid, name: device.name, reachable: device.isReachable, lastBackup: device.lastBackup,
             isTablet: device.isTablet)
         let animated = input.job != nil && input.job?.phase != .waitingForPasscode
-        return TimelineView(.periodic(from: .now, by: animated ? StatusIconStyle.tickInterval : 60)) { context in
-            let state = DeviceIconState.make(input, fullDiskAccessDenied: fullDiskAccessDenied, now: context.date)
-            let frame = animated ? Int(context.date.timeIntervalSinceReferenceDate / StatusIconStyle.tickInterval) : 0
-            Image(nsImage: RowIconRenderer.image(
+        func icon(at date: Date) -> some View {
+            let state = DeviceIconState.make(input, fullDiskAccessDenied: fullDiskAccessDenied, now: date)
+            return Image(nsImage: RowIconRenderer.image(
                 tablet: device.isTablet, badge: state.badge, dimmed: state.dimmed,
-                dark: colorScheme == .dark, frame: frame))
+                dark: colorScheme == .dark, frame: animated ? StatusIconStyle.frame(at: date) : 0))
                 .frame(width: 28)
                 .help(state.tooltip)
+        }
+        return Group {
+            if animated {
+                // Ticks on the wall-clock boundaries, like the menu-bar icon's timer.
+                TimelineView(SpinnerTickSchedule()) { context in icon(at: context.date) }
+            } else {
+                TimelineView(.periodic(from: .now, by: 60)) { context in icon(at: context.date) }
+            }
         }
     }
 
@@ -323,5 +330,13 @@ struct LinkButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+/// Timeline entries on the spinner's tick boundaries (`SpinnerClock`), so every spinning icon changes
+/// frame at the same moments.
+struct SpinnerTickSchedule: TimelineSchedule {
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
+        AnySequence(sequence(first: startDate) { SpinnerClock.nextTick(after: $0) })
     }
 }

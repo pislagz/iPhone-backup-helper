@@ -14,7 +14,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     // Icon state (rendered by StatusIconRenderer from the snapshot of BackupCore).
     private var snapshot = MenuBarSnapshot.empty
-    private var animationFrame = 0
     private var animationTimer: Timer?
     private var appearanceObservation: NSKeyValueObservation?
     private var cancellables: Set<AnyCancellable> = []
@@ -78,9 +77,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     // MARK: Icon, tooltip
 
     private func apply(_ new: MenuBarSnapshot) {
-        let iconChanged = new.icon != snapshot.icon
         snapshot = new
-        if iconChanged { animationFrame = 0 }
         statusItem.button?.toolTip = new.tooltip.isEmpty ? "iPhone Backup Helper" : new.tooltip.joined(separator: "\n")
         renderIcon()
         updateAnimationTimer()
@@ -90,21 +87,22 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private func renderIcon() {
         guard let button = statusItem.button else { return }
         let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        button.image = StatusIconRenderer.image(kind: snapshot.icon, dark: dark, frame: animationFrame)
+        button.image = StatusIconRenderer.image(
+            kind: snapshot.icon, dark: dark, frame: StatusIconStyle.frame(at: Date()))
     }
 
     /// Runs only while a backup is running, at a few ticks per second at most.
     private func updateAnimationTimer() {
         if snapshot.icon == .backingUp {
             guard animationTimer == nil else { return }
-            let timer = Timer(timeInterval: StatusIconStyle.tickInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.animationFrame = (self.animationFrame + 1) % StatusIconStyle.frames
-                    self.renderIcon()
-                }
+            // Fires on the wall-clock tick boundaries (no tolerance), the same ones the rows' frames come
+            // from, so the icon and the rows show the same frame at the same moment.
+            let timer = Timer(
+                fire: SpinnerClock.nextTick(after: Date()), interval: StatusIconStyle.tickInterval, repeats: true
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.renderIcon() }
             }
-            timer.tolerance = StatusIconStyle.tickInterval / 4
+            timer.tolerance = 0
             RunLoop.main.add(timer, forMode: .common)
             animationTimer = timer
         } else {

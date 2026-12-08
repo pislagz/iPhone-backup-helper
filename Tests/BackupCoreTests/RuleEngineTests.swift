@@ -250,7 +250,7 @@ final class RuleEngineTests: XCTestCase {
         XCTAssertEqual(decide(now, mac: MacState(onACPower: nil, freeDiskBytes: nil), settings: ac), .run, "unknown is not a reason to block")
 
         let disk = settings { $0.minFreeDiskGB = 20 }
-        XCTAssertEqual(decide(now, mac: MacState(onACPower: true, freeDiskBytes: 8_000_000_000), settings: disk), .wait("Waiting: free disk space 8.0 GB < 20 GB"))
+        XCTAssertEqual(decide(now, mac: MacState(onACPower: true, freeDiskBytes: 8_000_000_000), settings: disk), .wait("Waiting: only 8.0 GB free on this Mac (needs 20 GB)"))
         XCTAssertEqual(decide(now, mac: MacState(onACPower: true, freeDiskBytes: 20_000_000_000), settings: disk), .run)
         XCTAssertEqual(decide(now, mac: MacState(onACPower: true, freeDiskBytes: nil), settings: disk), .run)
     }

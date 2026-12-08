@@ -85,7 +85,7 @@
 
 ## Issue #2: menu-bar icon states, one-line popover, tooltip, summary, progress (decisions of 2026-12-07 implemented as written)
 Things I decided myself (everything else follows your list):
-- **Backing-up indicator: blinking dot is the default.** Both exist; flip `StatusIconStyle.backingUpIndicator` in `Sources/iPhoneBackupHelper/StatusIconRenderer.swift` (`.blinkingDot` / `.spinner`). Dot: two cached images, one timer tick per 0.8 s. Spinner: 8 cached frames, 4 ticks/s. Both stop completely when no backup runs. I chose the dot as the cheaper, calmer one; I could not look at either on hardware (no Mac here), so please compare them.
+- **Backing-up indicator: spinner ring (final, pp 2026-12-08).** The blinking dot and the switch are gone. 8 frames, 4 per second; the frame is `SpinnerClock.frame(at:)` of the wall clock (unit-tested), the menu-bar timer fires on the tick boundaries with zero tolerance and the rows use a boundary-aligned TimelineView, so all spinners turn in step. Timers run only while a backup is running (not while waiting for the passcode). Ring radius / line width / arc length unchanged (3 pt, 1.2 / 1.4, 100°): I could not view it on hardware, tweak after looking.
 - **Icon is drawn, not a template image** (badges must stay opaque while the phone is dimmed): white-on-dark / black-on-light, chosen from the status button's `effectiveAppearance` (observed, redrawn on change). Dimmed = 45 % alpha (the "all off" icon 40 %). Badges are knocked out of the phone glyph so they read on it. Unverified on hardware.
 - **✓ / ✓✓ set** (`DayStatus`): automatic backups on, current window opened (a window past midnight stays "current" until it ends; no window = the calendar day; weekly devices only on their days). Done = a backup on/after the scheduler's own cover start (daily/weekly: so an earlier manual backup the same day counts), or since the window opened (every N hours). Devices whose window has not opened are not in the set. ✓ shows when at least one scheduled device is done; ✓✓ when 2+ are scheduled and all are done.
 - **"!" badge** is shared by overdue, disk full (the last result of a device is "disk full") and Full Disk Access missing. Other failures (busy, timeout, disconnect, generic) show nothing on the icon and send no notification any more: only disk full and FDA do. The FDA notification is posted once per launch.
@@ -105,7 +105,7 @@ Things I decided myself (everything else follows your list):
 - **"!"** on a row: overdue (automatic on), disk full for that device, or Full Disk Access missing (global, so it shows on every row).
 - **✓** = last backup (ours or Finder's) on the same calendar day as now, independent of the schedule; re-evaluated every 60 s (so the midnight reset can lag up to a minute while the panel is open).
 - **Dimming** in the list = not reachable only (pp's correction, 2026-12-07 19:16); 0.5 alpha, the same as the "Not connected" name fade. Automatic off has no effect on the list glyph. The menu-bar icon keeps its own rule (dimmed, no badge, only when every device is off).
-- **Row icon** is a drawn image (26×23 pt) cached per (tablet, badge, dimmed, dark, frame); iPad rows use the iPad glyph. Blink timer: a 0.8 s `TimelineView` only while that device backs up, otherwise 60 s. Unverified on hardware.
+- **Row icon** is a drawn image (26×23 pt) cached per (tablet, badge, dimmed, dark, frame); iPad rows use the iPad glyph. Spinner: a wall-clock-aligned `TimelineView` (4 ticks/s) only while that device backs up, otherwise 60 s. Unverified on hardware.
 
 
 ## Pending manual backup, Cancel/Stop, bottom bar (2026-12-07)
@@ -127,3 +127,6 @@ Things I decided myself (everything else follows your list):
 
 ## Device summary card in Settings (2026-12-08)
 - Extracted `LiveDeviceRow` (DeviceRowView wired to BackupController / BackupScheduler / MenuBarStatusCenter); the popover, the Windows-mode window and Settings › device all use it, so they cannot drift apart. The card is a header-less Section at the top of the device Form (grouped-form insets line it up with the other sections); the first section's device-name header was dropped.
+
+## Free-space label (2026-12-08)
+- Settings › Conditions: "Free space on this Mac: at least N GB" / "no minimum", with a tooltip and a grey line. Wait message: "Waiting: only 7.4 GB free on this Mac (needs 10 GB)". The stored setting and its behaviour are unchanged.

@@ -121,7 +121,7 @@ public enum RuleEngine {
         if settings.minFreeDiskGB > 0, let free = mac.freeDiskBytes {
             let needed = UInt64(settings.minFreeDiskGB) * 1_000_000_000
             if free < needed {
-                return (.wait(String(format: "Waiting: free disk space %.1f GB < %ld GB", Double(free) / 1e9, settings.minFreeDiskGB)), .diskSpace)
+                return (.wait(String(format: "Waiting: only %.1f GB free on this Mac (needs %ld GB)", Double(free) / 1e9, settings.minFreeDiskGB)), .diskSpace)
             }
         }
         return (.run, nil)

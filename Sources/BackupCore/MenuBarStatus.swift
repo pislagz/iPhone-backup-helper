@@ -8,7 +8,7 @@ public enum MenuBarIconKind: Equatable, Sendable {
     case off
     /// Waiting for the passcode (or Trust): phone dimmed, padlock badge.
     case passcode
-    /// A backup is running: small blinking dot / spinner badge.
+    /// A backup is running: small spinner ring badge.
     case backingUp
     /// Overdue backups, or a problem that needs action (disk full, Full Disk Access missing): "!" badge.
     case attention

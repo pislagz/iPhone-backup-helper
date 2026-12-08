@@ -266,8 +266,11 @@ private struct DeviceSettingsView: View {
                     .disabled(!settings.batteryLimitEnabled)
                 Toggle("Only when this Mac is on AC power", isOn: $settings.requireACPower)
                 Stepper(
-                    settings.minFreeDiskGB == 0 ? "Minimum free disk space: none" : "Minimum free disk space: \(settings.minFreeDiskGB) GB",
+                    settings.minFreeDiskGB == 0 ? "Free space on this Mac: no minimum" : "Free space on this Mac: at least \(settings.minFreeDiskGB) GB",
                     value: $settings.minFreeDiskGB, in: 0...2_000, step: 5)
+                    .help("Backups wait while the Mac's backup disk has less free space than this.")
+                Text("Backups wait while the Mac's backup disk has less free space than this.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(!settings.enabled)
 

@@ -1,22 +1,12 @@
 import AppKit
 import BackupCore
 
-/// How "a backup is running" is shown in the bottom-right corner of the icon. Both are implemented so
-/// pp can flip the constant (see docs/DECISIONS-FOR-PP.md).
-enum BackingUpIndicator {
-    /// A small dot that slowly blinks on/off (cheapest: two cached images, one tick every 0.8 s).
-    case blinkingDot
-    /// A small round loader that spins slowly (8 steps, 4 ticks per second).
-    case spinner
-}
-
+/// The "backing up" badge is a small spinner ring; its frame comes from the wall clock (`SpinnerClock`),
+/// so the menu-bar icon and all device rows turn in step.
 enum StatusIconStyle {
-    static let backingUpIndicator: BackingUpIndicator = .blinkingDot
-
-    /// Seconds between two animation ticks (only runs while a backup is running).
-    static var tickInterval: TimeInterval { backingUpIndicator == .blinkingDot ? 0.8 : 0.25 }
-    /// Number of distinct frames of the animation.
-    static var frames: Int { backingUpIndicator == .blinkingDot ? 2 : 8 }
+    static var tickInterval: TimeInterval { SpinnerClock.tickInterval }
+    static var frames: Int { SpinnerClock.frames }
+    static func frame(at date: Date) -> Int { SpinnerClock.frame(at: date) }
 }
 
 /// Draws the menu-bar icon: a monochrome phone glyph plus a badge in the bottom-right corner. It is not a
@@ -77,15 +67,7 @@ enum StatusIconRenderer {
             symbolCentered("exclamationmark", pointSize: 8.5, weight: .heavy, color: color, at: center)
         case .backingUp:
             knockout(around: center, width: 9, height: 9)
-            switch StatusIconStyle.backingUpIndicator {
-            case .blinkingDot:
-                if frame == 0 {
-                    color.setFill()
-                    NSBezierPath(ovalIn: NSRect(x: center.x - 2.5, y: center.y - 2.5, width: 5, height: 5)).fill()
-                }
-            case .spinner:
-                drawSpinner(color: color, center: center, step: frame)
-            }
+            drawSpinner(color: color, center: center, step: frame)
         case .done:
             knockout(around: center, width: 9, height: 9)
             drawCheck(color: color, center: center)

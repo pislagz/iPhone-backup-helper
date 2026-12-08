@@ -194,7 +194,7 @@ final class BackupSchedulerTests: XCTestCase {
         mac = MacState(onACPower: true, freeDiskBytes: 10_000_000_000)
         scheduler.evaluate()
         XCTAssertTrue(controller.jobs.isEmpty)
-        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: free disk space 10.0 GB < 50 GB")
+        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: only 10.0 GB free on this Mac (needs 50 GB)")
     }
 
     func testFinderBackupsCountViaTheLastBackupProvider() {
