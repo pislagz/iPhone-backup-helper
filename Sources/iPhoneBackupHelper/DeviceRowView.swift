@@ -37,7 +37,7 @@ struct DeviceRowView: View {
     /// A manual backup waiting for this device (Back up now clicked while it was not ready).
     var pending: PendingBackup?
     /// "Didn't back up: …" after a pending backup timed out.
-    var didntBackUp: String?
+    var didntBackUp: PendingMessage?
     /// "Next: today 20:00–23:00" / "Waiting: battery 14% < 20%"; nil when automatic backups are off.
     var scheduleText: String?
     /// Set when automatic backups are on and scheduled windows were missed.
@@ -80,7 +80,7 @@ struct DeviceRowView: View {
                     oneLine(statusLine(now: context.date), help: statusHelp)
                         .foregroundStyle(statusIsProblem ? Color.orange : Color.secondary)
                     if let didntBackUp, pending == nil, job == nil {
-                        oneLine(didntBackUp).foregroundStyle(Color.secondary)
+                        oneLine(didntBackUp.line(now: context.date)).foregroundStyle(Color.secondary)
                     }
                 }
             }

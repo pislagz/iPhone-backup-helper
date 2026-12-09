@@ -20,7 +20,7 @@ public final class BackupScheduler: ObservableObject {
     /// Manual backups waiting for their device (see `PendingBackupTracker`), per device.
     @Published public private(set) var pending: [String: PendingBackup] = [:]
     /// "Didn't back up: …" after a pending backup ran out; cleared by the next success or click.
-    @Published public private(set) var didntBackUp: [String: String] = [:]
+    @Published public private(set) var didntBackUp: [String: PendingMessage] = [:]
 
     private let controller: BackupController
     private let devices: () -> [DeviceState]
@@ -191,6 +191,21 @@ public final class BackupScheduler: ObservableObject {
         let expired = tracker.expire(now: now)
         for udid in expired { Self.log(.info, "pending backup of \(udid.prefix(8)) timed out: \(tracker.messages[udid]?.text ?? "")") }
         tracker.clearMessages { [controller] in controller.lastSuccess(for: $0) }
+        // A "Missed …" line goes for good once a later backup or the end of its reason makes it moot.
+        let calendar = self.calendar()
+        for udid in tracker.messages.keys.sorted() {
+            guard let message = tracker.messages[udid] else { continue }
+            let device = devices.first { $0.udid == udid }
+            tracker.observeMessage(udid: udid, locked: device?.issue == .locked)
+            var last = lastBackup(udid)
+            if let ours = controller.lastSuccess(for: udid) { last = max(last ?? .distantPast, ours) }
+            let message2 = tracker.messages[udid] ?? message
+            if message2.isObsolete(
+                lastBackup: last, reachable: device?.isReachable ?? false, issue: device?.issue,
+                backingUp: controller.isRunning(udid) || controller.isQueued(udid), calendar: calendar) {
+                tracker.dismissMessage(udid: udid)
+            }
+        }
     }
 
     /// One pass over all devices. Safe to call as often as you like.
@@ -265,8 +280,7 @@ public final class BackupScheduler: ObservableObject {
         if updatedDay != dayStatus { dayStatus = updatedDay }
         if updatedBlocks != blocks { blocks = updatedBlocks }
         if tracker.entries != pending { pending = tracker.entries }
-        let messages = tracker.messages.mapValues(\.text)
-        if messages != didntBackUp { didntBackUp = messages }
+        if tracker.messages != didntBackUp { didntBackUp = tracker.messages }
         evaluations &+= 1
         // A pending manual backup keeps the Mac awake (the user asked for it, so no AC-power condition).
         pendingAwakeKeeper?.update(shouldHold: !tracker.isEmpty && keepAwakeEnabled())

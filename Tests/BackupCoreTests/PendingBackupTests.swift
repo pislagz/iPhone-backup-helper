@@ -284,7 +284,7 @@ final class PendingBackupSchedulerTests: XCTestCase {
             if scheduler.pending["A"] == nil { break }
         }
         XCTAssertNil(scheduler.pending["A"])
-        XCTAssertEqual(scheduler.didntBackUp["A"], "Didn't back up: passcode not entered")
+        XCTAssertEqual(scheduler.didntBackUp["A"]?.text, "Didn't back up: passcode not entered")
         XCTAssertLessThanOrEqual(engine.targets, 16)
     }
 
@@ -297,7 +297,7 @@ final class PendingBackupSchedulerTests: XCTestCase {
         clock.advance(1)
         scheduler.evaluate()
         XCTAssertNil(scheduler.pending["A"])
-        XCTAssertEqual(scheduler.didntBackUp["A"], "Didn't back up: iPhone wasn't connected")
+        XCTAssertEqual(scheduler.didntBackUp["A"]?.text, "Didn't back up: iPhone wasn't connected")
         // The next click clears it.
         scheduler.backUpNow(udid: "A")
         XCTAssertNil(scheduler.didntBackUp["A"])
@@ -367,5 +367,129 @@ final class PendingBackupSchedulerTests: XCTestCase {
         XCTAssertEqual(blocker.reasons, ["iPhone backup pending"])
         scheduler.cancelPending(udid: "A")
         XCTAssertEqual(blocker.ends, 1)
+    }
+}
+
+// MARK: - The "Missed …" line: time, relevance, reason gone
+
+final class MissedLineTests: XCTestCase {
+    private var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Warsaw")!
+        return c
+    }()
+    private let locale = Locale(identifier: "en_GB")
+
+    private func local(_ text: String) -> Date {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.date(from: text)!
+    }
+
+    private func message(_ failure: PendingFailure = .notConnected, at: String = "2026-12-08 23:00") -> PendingMessage {
+        PendingMessage(failure: failure, kind: "iPhone", at: local(at))
+    }
+
+    // 1. Time of the failed attempt
+
+    func testLineSaysWhenItWasMissed() {
+        let m = message()
+        XCTAssertEqual(m.line(now: local("2026-12-08 23:30"), calendar: calendar, locale: locale),
+                       "Missed at 23:00: iPhone wasn't connected")
+        XCTAssertEqual(m.line(now: local("2026-12-09 09:00"), calendar: calendar, locale: locale),
+                       "Missed yesterday at 23:00: iPhone wasn't connected")
+        XCTAssertEqual(m.line(now: local("2026-12-12 09:00"), calendar: calendar, locale: locale),
+                       "Missed on 8 Dec at 23:00: iPhone wasn't connected")
+    }
+
+    func testAllReasonsKeepTheirWording() {
+        let now = local("2026-12-08 23:30")
+        func line(_ f: PendingFailure) -> String { message(f).line(now: now, calendar: calendar, locale: locale) }
+        XCTAssertEqual(line(.passcodeNotEntered), "Missed at 23:00: passcode not entered")
+        XCTAssertEqual(line(.notTrusted), "Missed at 23:00: Trust wasn't tapped on the iPhone")
+        XCTAssertEqual(line(.other("The iPhone is locked.")), "Missed at 23:00: the iPhone is locked")
+    }
+
+    func testTheTrackerRecordsWhenItGaveUp() {
+        var tracker = PendingBackupTracker()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        tracker.begin(udid: "A", kind: "iPhone", now: t0)
+        tracker.expire(now: t0.addingTimeInterval(900))
+        XCTAssertEqual(tracker.messages["A"]?.at, t0.addingTimeInterval(900))
+    }
+
+    // 2. Only when it matters
+
+    func testASuccessOnTheSameDayOrLaterHidesIt() {
+        let m = message(at: "2026-12-08 23:00")
+        func obsolete(_ last: String?) -> Bool {
+            m.isObsolete(lastBackup: last.map(local), reachable: false, issue: nil, backingUp: false, calendar: calendar)
+        }
+        XCTAssertTrue(obsolete("2026-12-08 21:43"), "earlier the same day")
+        XCTAssertTrue(obsolete("2026-12-08 23:30"), "later")
+        XCTAssertTrue(obsolete("2026-12-09 08:00"), "next day")
+        XCTAssertFalse(obsolete("2026-12-07 21:43"), "yesterday's backup doesn't hide it")
+        XCTAssertFalse(obsolete(nil))
+    }
+
+    // 3. Hidden when the reason is gone
+
+    func testNotConnectedGoesOnceTheDeviceIsReachable() {
+        let m = message(.notConnected)
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: false, issue: nil, backingUp: false, calendar: calendar))
+        XCTAssertTrue(m.isObsolete(lastBackup: nil, reachable: true, issue: nil, backingUp: false, calendar: calendar))
+        XCTAssertTrue(m.isObsolete(lastBackup: nil, reachable: true, issue: .locked, backingUp: false, calendar: calendar))
+    }
+
+    func testTrustGoesOnceTrusted() {
+        let m = message(.notTrusted)
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: true, issue: .needsTrust, backingUp: false, calendar: calendar))
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: false, issue: nil, backingUp: false, calendar: calendar))
+        XCTAssertTrue(m.isObsolete(lastBackup: nil, reachable: true, issue: nil, backingUp: false, calendar: calendar))
+    }
+
+    func testPasscodeGoesWhenUnlockedAgainOrABackupStarts() {
+        var m = message(.passcodeNotEntered)
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: true, issue: .locked, backingUp: false, calendar: calendar))
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: true, issue: nil, backingUp: false, calendar: calendar),
+                       "never seen locked: can't tell it was unlocked since")
+        XCTAssertTrue(m.isObsolete(lastBackup: nil, reachable: true, issue: .locked, backingUp: true, calendar: calendar))
+        m.sawLocked = true
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: false, issue: nil, backingUp: false, calendar: calendar))
+        XCTAssertTrue(m.isObsolete(lastBackup: nil, reachable: true, issue: nil, backingUp: false, calendar: calendar))
+    }
+
+    func testDiskFullStaysUntilABackup() {
+        let m = message(.diskFull)
+        XCTAssertFalse(m.isObsolete(lastBackup: nil, reachable: true, issue: nil, backingUp: false, calendar: calendar))
+    }
+}
+
+@MainActor
+final class MissedLineSchedulerTests: XCTestCase {
+    func testTheLineDisappearsWhenTheDeviceConnectsAndDoesNotComeBack() {
+        let clock = PendingTestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        var devices = [DeviceState(udid: "A", name: "Phone", connections: [], encryption: .unencrypted)]
+        let controller = BackupController(
+            engine: ScriptedEngine(), notifier: nil, sleepBlocker: nil, history: BackupHistoryStore(fileURL: nil),
+            clock: { clock.now })
+        let scheduler = BackupScheduler(
+            controller: controller, devices: { devices }, settings: { _ in DeviceSettings() },
+            lastBackup: { _ in nil }, macState: { MacState(onACPower: true, freeDiskBytes: nil) },
+            clock: { clock.now })
+        scheduler.backUpNow(udid: "A")
+        clock.advance(900)
+        scheduler.evaluate()
+        XCTAssertEqual(scheduler.didntBackUp["A"]?.failure, .notConnected)
+        XCTAssertEqual(scheduler.didntBackUp["A"]?.at, clock.now)
+
+        devices = [DeviceState(udid: "A", name: "Phone", connections: [.wifi], encryption: .unencrypted)]
+        scheduler.evaluate()
+        XCTAssertNil(scheduler.didntBackUp["A"], "reachable again: reason gone")
+        devices = [DeviceState(udid: "A", name: "Phone", connections: [], encryption: .unencrypted)]
+        scheduler.evaluate()
+        XCTAssertNil(scheduler.didntBackUp["A"], "unplugging again doesn't bring the old failure back")
     }
 }

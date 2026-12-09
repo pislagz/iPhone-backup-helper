@@ -23,7 +23,10 @@ public enum PendingFailure: Equatable, Sendable {
     }
 
     /// "Didn't back up: iPhone wasn't connected"
-    public func message(kind: String) -> String {
+    public func message(kind: String) -> String { "Didn't back up: " + reason(kind: kind) }
+
+    /// "iPhone wasn't connected"
+    public func reason(kind: String) -> String {
         let reason: String
         switch self {
         case .notConnected: reason = "\(kind) wasn't connected"
@@ -37,7 +40,7 @@ public enum PendingFailure: Equatable, Sendable {
             while trimmed.hasSuffix(".") { trimmed.removeLast() }
             reason = trimmed.isEmpty ? "backup failed" : trimmed.prefix(1).lowercased() + trimmed.dropFirst()
         }
-        return "Didn't back up: " + reason
+        return reason
     }
 }
 
@@ -81,10 +84,56 @@ public struct PendingBackup: Equatable, Sendable {
     }
 }
 
-/// A grey "Didn't back up: …" line, kept until the next successful backup or Back up now click.
+/// A grey "Missed …" line about a pending backup that gave up, kept until the next successful backup or
+/// Back up now click, or until its reason is gone (see `isObsolete`).
 public struct PendingMessage: Equatable, Sendable {
-    public var text: String
+    public var failure: PendingFailure
+    /// "iPhone" or "iPad".
+    public var kind: String
+    /// When the pending backup gave up.
     public var at: Date
+    /// The device was seen locked since (so "unlocked again" can be recognised later).
+    public internal(set) var sawLocked = false
+
+    public init(failure: PendingFailure, kind: String, at: Date, sawLocked: Bool = false) {
+        self.failure = failure
+        self.kind = kind
+        self.at = at
+        self.sawLocked = sawLocked
+    }
+
+    /// "Didn't back up: iPhone wasn't connected" (log text).
+    public var text: String { failure.message(kind: kind) }
+
+    /// "Missed at 23:00: iPhone wasn't connected" / "Missed yesterday at 23:00: …" / "Missed on 7 Dec at 23:00: …"
+    public func line(now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let when = LastBackupText.when(at, now: now, calendar: calendar, locale: locale)
+        let phrase: String
+        if when.hasPrefix("Today at ") { phrase = "at " + when.dropFirst("Today at ".count) }
+        else if when.hasPrefix("Yesterday at ") { phrase = "yesterday at " + when.dropFirst("Yesterday at ".count) }
+        else { phrase = "on " + when }
+        return "Missed \(phrase): " + failure.reason(kind: kind)
+    }
+
+    /// Whether the line should go (for good): a backup was made on the day of the failed attempt or
+    /// later, a backup is running, or the reason no longer applies to the device. Called on every
+    /// scheduler pass, and the line is removed then, so it can't come back for the same failure.
+    public func isObsolete(
+        lastBackup: Date?, reachable: Bool, issue: DeviceIssue?, backingUp: Bool, calendar: Calendar = .current
+    ) -> Bool {
+        if let lastBackup, lastBackup >= at || calendar.isDate(lastBackup, inSameDayAs: at) { return true }
+        if backingUp { return true }
+        switch failure {
+        case .notConnected, .disconnected:
+            return reachable
+        case .notTrusted:
+            return reachable && issue != .needsTrust
+        case .passcodeNotEntered, .deviceBusy, .other:
+            return reachable && issue == nil && sawLocked
+        case .diskFull:
+            return false
+        }
+    }
 }
 
 /// The pending-backup state machine for all devices. Pure and UI-free: every method takes `now`, so tests
@@ -150,7 +199,7 @@ public struct PendingBackupTracker: Equatable, Sendable {
         var expired: [String] = []
         for (udid, entry) in entries.sorted(by: { $0.key < $1.key }) where !entry.attemptInFlight && now >= entry.deadline {
             let failure = entry.lastFailure ?? (entry.sawNeedsTrust ? .notTrusted : .notConnected)
-            messages[udid] = PendingMessage(text: failure.message(kind: entry.kind), at: now)
+            messages[udid] = PendingMessage(failure: failure, kind: entry.kind, at: now)
             entries[udid] = nil
             expired.append(udid)
         }
@@ -162,6 +211,15 @@ public struct PendingBackupTracker: Equatable, Sendable {
         for (udid, message) in messages {
             if let success = lastSuccess(udid), success >= message.at { messages[udid] = nil }
         }
+    }
+
+    /// Notes that the device is locked now (for the "unlocked again" rule of a message).
+    public mutating func observeMessage(udid: String, locked: Bool) {
+        if locked { messages[udid]?.sawLocked = true }
+    }
+
+    public mutating func dismissMessage(udid: String) {
+        messages[udid] = nil
     }
 
     public mutating func forget(udid: String) {

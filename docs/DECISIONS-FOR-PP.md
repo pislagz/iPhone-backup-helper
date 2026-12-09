@@ -130,3 +130,8 @@ Things I decided myself (everything else follows your list):
 
 ## Free-space label (2026-12-08)
 - Settings › Conditions: "Free space on this Mac: at least N GB" / "no minimum", with a tooltip and a grey line. Wait message: "Waiting: only 7.4 GB free on this Mac (needs 10 GB)". The stored setting and its behaviour are unchanged.
+
+## "Missed …" line (2026-12-09)
+- Text: "Missed at 23:00: iPhone wasn't connected" / "Missed yesterday at 23:00: …" / "Missed on 7 Dec at 23:00: …" (day wording from `LastBackupText.when`). The time is when the pending backup gave up. Still in memory only (not persisted, as before).
+- Relevance: hidden when a backup (ours or Finder's) exists on the same calendar day as the missed attempt or later. I used the calendar day for scheduled windows too (no window knowledge in the message); a window crossing midnight could therefore show a miss that a pre-midnight success of the same window should have hidden: tell me if that matters.
+- Reason gone: checked on every scheduler pass and the message is **deleted** then (that is what stops it from coming back): not connected / disconnected go when the device is reachable; Trust when reachable and no longer "needs Trust"; passcode / busy / other go when a backup starts or when the device was seen locked and is now reachable and readable (a paired phone that is merely locked may never report "locked", so those stay until the next backup or click); disk full stays until a backup.
