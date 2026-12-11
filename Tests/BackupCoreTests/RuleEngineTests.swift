@@ -320,7 +320,9 @@ final class FinderRuleTests: XCTestCase {
                 now: now, calendar: calendar, device: device, mac: MacState(onACPower: true, freeDiskBytes: 500_000_000_000),
                 settings: s, lastBackup: nil, lastFailedAttempt: nil, isRunning: false)
         }
-        var device = DeviceState(udid: "U1", name: "Phone", connections: [.usb], encryption: .unencrypted)
+        var device = DeviceState(
+            udid: "U1", name: "Phone", connections: [.usb], battery: BatteryStatus(level: 80, isCharging: false),
+            encryption: .unencrypted)
         XCTAssertEqual(decide(device), .run)
         device.finderInUse = true
         XCTAssertEqual(decide(device), .wait("Waiting: Finder is using this iPhone"))
