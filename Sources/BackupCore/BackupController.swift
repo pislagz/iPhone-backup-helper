@@ -92,6 +92,9 @@ public final class BackupController: ObservableObject {
     @Published public private(set) var queue: [String] = []
 
     public var onFinished: (() -> Void)?
+    /// A backup start found the device's sync lock held by someone else (Finder ...): the app tells the
+    /// device monitor, which then keeps us away from the device (`FinderGuard`).
+    public var onSyncLockBusy: ((String) -> Void)?
     /// Current state of a device (the monitor's list); lets the controller notice a device that left
     /// and re-check a queued device when its turn comes.
     public var deviceLookup: ((String) -> DeviceState?)?
@@ -160,6 +163,8 @@ public final class BackupController: ObservableObject {
         if jobs[device.udid] != nil { return "Backup in progress" }
         if queuedDevices[device.udid] != nil { return "Queued" }
         if !device.isReachable { return "Waiting: iPhone not connected" }
+        if device.finderInUse { return "Waiting: Finder is using this iPhone" }
+        if device.settling { return "Waiting: iPhone just connected" }
         if let issue = device.issue {
             switch issue {
             case .needsTrust: return "Waiting: trust this Mac on the iPhone"
@@ -407,6 +412,7 @@ public final class BackupController: ObservableObject {
             history.recordFailure(udid, at: finished)
         }
         Self.log(.info, "backup of \(udid.prefix(8)) ended: \(result.text)")
+        if case .deviceBusy = kind { onSyncLockBusy?(udid) }
 
         results[udid] = result
         jobs[udid] = nil
@@ -439,7 +445,7 @@ public final class BackupController: ObservableObject {
     }
 
     private func canStartAfterQueue(_ device: DeviceState) -> Bool {
-        device.isReachable && (device.issue == nil || device.issue == .locked) && device.preferredConnection != nil && jobs[device.udid] == nil
+        device.isReachable && !device.isHeldOff && (device.issue == nil || device.issue == .locked) && device.preferredConnection != nil && jobs[device.udid] == nil
     }
 }
 

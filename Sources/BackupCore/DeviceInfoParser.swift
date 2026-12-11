@@ -24,7 +24,8 @@ public enum DeviceInfoParser {
             productVersion: global["ProductVersion"] as? String,
             battery: batteryStatus(battery),
             encryption: encryption(backup),
-            wifiSyncEnabled: wireless?["EnableWifiConnections"] as? Bool
+            wifiSyncEnabled: wireless?["EnableWifiConnections"] as? Bool,
+            activationState: global["ActivationState"] as? String
         )
     }
 

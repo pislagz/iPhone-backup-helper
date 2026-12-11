@@ -252,3 +252,22 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertNil(s.panelSummary(deviceCount: 0))
     }
 }
+
+
+final class FinderStatusTests: XCTestCase {
+    func testFinderUseIsNeitherABadgeNorATrustReminder() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // A wiped phone on its setup screens reads as "needs Trust"; while Finder is using it, that is silent.
+        let d = DeviceStatusInput(
+            udid: "A", name: "Phone", automatic: true, reachable: true, issue: .needsTrust, finderInUse: true)
+        let snapshot = MenuBarStatus.make(devices: [d], now: now)
+        XCTAssertEqual(snapshot.icon, .plain)
+        XCTAssertTrue(snapshot.reminders.isEmpty)
+        XCTAssertNil(DeviceIconState.make(d, now: now).badge)
+        XCTAssertEqual(DeviceIconState.make(d, now: now).tooltip, "Finder is using this iPhone")
+
+        var plain = d
+        plain.finderInUse = false
+        XCTAssertEqual(MenuBarStatus.make(devices: [plain], now: now).icon, .passcode, "without Finder it is the Trust badge")
+    }
+}

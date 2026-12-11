@@ -80,7 +80,15 @@ public enum RuleEngine {
             return (.skip("Next: " + planner.describe(slot)), nil)
         }
 
-        // Due and inside the window: retry gating, then device/Mac conditions.
+        // Due and inside the window. A device Finder is using (or that has just reappeared) is not touched:
+        // the same as "not reachable yet", no failure, no retry clock.
+        if device.isReachable {
+            let name = device.isTablet ? "iPad" : "iPhone"
+            if device.finderInUse { return (.wait("Waiting: Finder is using this \(name)"), nil) }
+            if device.settling { return (.wait("Waiting: \(name) just connected"), nil) }
+        }
+
+        // Retry gating, then device/Mac conditions.
         if let failed = lastFailedAttempt, failed > (last ?? .distantPast) {
             let retryAt = failed.addingTimeInterval(TimeInterval(settings.retryIntervalMinutes) * 60)
             if now < retryAt {

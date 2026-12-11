@@ -68,7 +68,7 @@ public final class MenuBarStatusCenter: ObservableObject {
                 overdue: scheduler.overdue[device.udid], day: scheduler.dayStatus[device.udid],
                 block: scheduler.blocks[device.udid], waitReason: scheduler.decisions[device.udid]?.reason,
                 result: backups.results[device.udid], lastBackup: last, isTablet: device.isTablet,
-                pending: scheduler.pending[device.udid] != nil)
+                pending: scheduler.pending[device.udid] != nil, finderInUse: device.finderInUse)
         }
         let new = MenuBarStatus.make(
             devices: inputs, fullDiskAccessDenied: monitor.diskAccess == .denied, now: now)

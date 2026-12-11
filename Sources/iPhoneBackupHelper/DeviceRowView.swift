@@ -98,7 +98,7 @@ struct DeviceRowView: View {
                     LinkButton(title: "Cancel", accessibilityLabel: "Cancel queued backup", action: onStop)
                 }
             } else {
-                if let result, result.isProblem, didntBackUp == nil {
+                if let result, result.isProblem, didntBackUp == nil, !finderBusy {
                     Text(result.text)
                         .font(.caption)
                         .foregroundStyle(Color.orange)
@@ -109,15 +109,26 @@ struct DeviceRowView: View {
                 // Schedule on the left, Back up now on the right: one balanced row. The button is always
                 // enabled: on a device that is not ready the click becomes a pending backup.
                 HStack(spacing: 8) {
-                    Label {
-                        oneLine(scheduleText ?? "Automatic backups off")
-                    } icon: {
-                        Image(systemName: "clock").font(.caption)
+                    if finderBusy {
+                        // Grey, never an error: a restore through Finder reboots the phone several times.
+                        Label {
+                            oneLine("Finder is using this \(kind)", help: Self.finderHelp)
+                        } icon: {
+                            Image(systemName: "arrow.triangle.2.circlepath").font(.caption)
+                        }
+                        .foregroundStyle(.secondary)
+                    } else {
+                        Label {
+                            oneLine(scheduleText ?? "Automatic backups off")
+                        } icon: {
+                            Image(systemName: "clock").font(.caption)
+                        }
+                        .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                     Button("Back up now", action: onBackUp)
-                        .help(device.isReachable
+                        .disabled(finderBusy)
+                        .help(finderBusy ? Self.finderHelp : device.isReachable
                             ? "Back up this device now"
                             : "Not connected: the backup starts as soon as the device connects (for 15 minutes).")
                 }
@@ -131,7 +142,7 @@ struct DeviceRowView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let phase = pending.phase(
                 now: context.date, reachable: device.isReachable, needsTrust: device.issue == .needsTrust,
-                jobRunning: job != nil, passcodeWaiting: job?.phase == .waitingForPasscode)
+                jobRunning: job != nil, passcodeWaiting: job?.phase == .waitingForPasscode, finderInUse: finderBusy)
             HStack(spacing: 8) {
                 oneLine(
                     PendingBackupText.status(phase: phase, kind: kind) ?? "Backing up…",
@@ -247,8 +258,17 @@ struct DeviceRowView: View {
         }
     }
 
+    /// Finder (or another host) is syncing or restoring this device and the device is connected.
+    private var finderBusy: Bool { device.finderInUse && device.isReachable }
+
+    static let finderHelp = "Finder is syncing or restoring this iPhone"
+
+    /// The device's issue as the row shows it: while Finder is using the device, a failed read (Trust, not
+    /// responding: normal during a restore) is not shown.
+    private var shownIssue: DeviceIssue? { finderBusy ? nil : device.issue }
+
     private var statusIsProblem: Bool {
-        guard device.isReachable, let issue = device.issue else { return false }
+        guard device.isReachable, let issue = shownIssue else { return false }
         if case .locked = issue { return false } // a locked phone can still back up
         return true
     }
@@ -261,7 +281,7 @@ struct DeviceRowView: View {
         if !device.isReachable {
             return lastBackupLine(now: now)
         }
-        if let issue = device.issue {
+        if let issue = shownIssue {
             switch issue {
             case .needsTrust: return "Tap “Trust” on the \(kind) to allow this Mac"
             case .locked: return "Locked · \(lastBackupLine(now: now))"
@@ -285,7 +305,7 @@ struct DeviceRowView: View {
 
     /// Longer explanation shown on hover for the one-line status.
     private var statusHelp: String? {
-        guard device.isReachable, let issue = device.issue else {
+        guard device.isReachable, let issue = shownIssue else {
             if device.connections == [.wifi], device.wifiSyncEnabled == false {
                 return "“Show this \(kind) when on Wi-Fi” is off in Finder."
             }

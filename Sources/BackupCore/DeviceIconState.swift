@@ -57,6 +57,8 @@ public struct DeviceIconState: Equatable, Sendable {
             } else {
                 status = "Backing up…"
             }
+        } else if d.finderInUse && d.reachable {
+            status = "Finder is using this \(d.isTablet ? "iPad" : "iPhone")"
         } else if d.isWaitingForTrustToBackUp {
             status = "Tap Trust on the \(d.isTablet ? "iPad" : "iPhone")"
         } else if d.needsDiskSpace {

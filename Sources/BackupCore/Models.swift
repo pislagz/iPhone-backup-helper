@@ -42,6 +42,11 @@ public struct DeviceDetails: Equatable, Sendable {
     public var encryption: EncryptionStatus
     /// "Show this iPhone when on Wi-Fi" (EnableWifiConnections); nil when unknown.
     public var wifiSyncEnabled: Bool?
+    /// lockdownd's ActivationState ("Activated", "Unactivated" ...); nil when unknown.
+    public var activationState: String?
+
+    /// False only when the device says it is not activated (e.g. erased by a restore, on its setup screens).
+    public var isActivated: Bool { activationState.map { $0 == "Activated" } ?? true }
 
     public init(
         name: String,
@@ -49,7 +54,8 @@ public struct DeviceDetails: Equatable, Sendable {
         productVersion: String? = nil,
         battery: BatteryStatus? = nil,
         encryption: EncryptionStatus = .unknown,
-        wifiSyncEnabled: Bool? = nil
+        wifiSyncEnabled: Bool? = nil,
+        activationState: String? = nil
     ) {
         self.name = name
         self.productType = productType
@@ -57,6 +63,7 @@ public struct DeviceDetails: Equatable, Sendable {
         self.battery = battery
         self.encryption = encryption
         self.wifiSyncEnabled = wifiSyncEnabled
+        self.activationState = activationState
     }
 }
 
@@ -124,8 +131,15 @@ public struct DeviceState: Identifiable, Equatable, Sendable {
     public var issue: DeviceIssue?
     public var lastSeen: Date?
     public var firstSeen: Date?
+    /// Finder (or another host) is syncing / restoring this device: hands off, see `FinderGuard`.
+    public var finderInUse = false
+    /// The device just (re)appeared; no contact for a few seconds (see `FinderGuard.Timing.reattachSettle`).
+    public var settling = false
 
     public var isReachable: Bool { !connections.isEmpty }
+
+    /// Reachable, but we must not talk to it now (Finder is using it, or it just reappeared).
+    public var isHeldOff: Bool { finderInUse || settling }
 
     /// USB wins when both are available (it is also what libimobiledevice prefers).
     public var preferredConnection: ConnectionType? {

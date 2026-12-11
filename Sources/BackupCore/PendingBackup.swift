@@ -53,6 +53,8 @@ public enum PendingPhase: Equatable, Sendable {
     /// The last attempt failed; the next one starts in this many seconds (and the device is there).
     case retrying(TimeInterval)
     case waitingForDevice
+    /// Finder is syncing or restoring the device: we wait without touching it.
+    case waitingForFinder
 }
 
 /// A manual "Back up now" that could not run (yet): for `PendingBackup.duration` it starts the backup as
@@ -69,15 +71,20 @@ public struct PendingBackup: Equatable, Sendable {
     public internal(set) var retryAt: Date?
     public internal(set) var lastFailure: PendingFailure?
     public internal(set) var sawNeedsTrust = false
+    /// Finder was using the device while this was pending: running out of time is then not our "miss".
+    public internal(set) var sawFinder = false
 
     public var deadline: Date { startedAt.addingTimeInterval(Self.duration) }
 
     public func remaining(now: Date) -> TimeInterval { max(0, deadline.timeIntervalSince(now)) }
 
-    public func phase(now: Date, reachable: Bool, needsTrust: Bool, jobRunning: Bool, passcodeWaiting: Bool) -> PendingPhase {
+    public func phase(
+        now: Date, reachable: Bool, needsTrust: Bool, jobRunning: Bool, passcodeWaiting: Bool, finderInUse: Bool = false
+    ) -> PendingPhase {
         if passcodeWaiting { return .waitingForPasscode }
         if jobRunning || attemptInFlight { return .backingUp }
         if !reachable { return .waitingForDevice }
+        if finderInUse { return .waitingForFinder }
         if needsTrust { return .waitingForTrust }
         if let retryAt, retryAt > now { return .retrying(retryAt.timeIntervalSince(now)) }
         return .waitingForDevice
@@ -185,6 +192,11 @@ public struct PendingBackupTracker: Equatable, Sendable {
         if needsTrust { entries[udid]?.sawNeedsTrust = true }
     }
 
+    /// Notes that Finder is using the device (the pending backup then ends silently if time runs out).
+    public mutating func observeFinder(udid: String) {
+        entries[udid]?.sawFinder = true
+    }
+
     /// Whether an attempt should be started now: the device is reachable, nothing is in flight, the
     /// 1-minute retry pause is over and the 15 minutes are not up.
     public func shouldAttempt(udid: String, now: Date, reachable: Bool) -> Bool {
@@ -199,7 +211,8 @@ public struct PendingBackupTracker: Equatable, Sendable {
         var expired: [String] = []
         for (udid, entry) in entries.sorted(by: { $0.key < $1.key }) where !entry.attemptInFlight && now >= entry.deadline {
             let failure = entry.lastFailure ?? (entry.sawNeedsTrust ? .notTrusted : .notConnected)
-            messages[udid] = PendingMessage(failure: failure, kind: entry.kind, at: now)
+            // No "Missed …" line when Finder was busy with the device: that is not a miss of ours.
+            if !entry.sawFinder { messages[udid] = PendingMessage(failure: failure, kind: entry.kind, at: now) }
             entries[udid] = nil
             expired.append(udid)
         }
@@ -244,6 +257,7 @@ public enum PendingBackupText {
         case .waitingForTrust: return "Tap Trust on \(kind)"
         case .waitingForPasscode: return "Enter passcode on \(kind)…"
         case .retrying: return "Retrying…"
+        case .waitingForFinder: return "Finder is using this \(kind)"
         }
     }
 

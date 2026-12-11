@@ -21,6 +21,7 @@ public final class DeviceMonitor: ObservableObject {
     private let folderInterval: TimeInterval
 
     private var registry: DeviceRegistry
+    private var finderGuard: FinderGuard
     private var loop: Task<Void, Never>?
     private var nextFolderCheck = Date.distantPast
     private var sizesStale = true
@@ -32,14 +33,20 @@ public final class DeviceMonitor: ObservableObject {
     /// Called (main actor) whenever a device's backup folder is found missing.
     public var onBackupFolderMissing: ((String) -> Void)?
 
+    /// Whether this app is backing up the device right now (set by the app). Our own backup must never be
+    /// taken for Finder: probe results of a device we are backing up don't feed the Finder guard.
+    public var isBackupRunning: ((String) -> Bool)?
+
     public init(
         backend: DeviceBackend = NativeDeviceBackend(),
         store: KnownDeviceStore? = KnownDeviceStore(),
         backupFolder: BackupFolder = BackupFolder(),
         pollInterval: TimeInterval = 2,
         folderInterval: TimeInterval = 600,
+        finderGuard: FinderGuard = FinderGuard(),
         clock: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.finderGuard = finderGuard
         self.backend = backend
         self.store = store
         self.backupFolder = backupFolder
@@ -67,10 +74,22 @@ public final class DeviceMonitor: ObservableObject {
         loop = nil
     }
 
+    /// A backup start found the device's sync lock held by someone else (Finder, AMPDevicesAgent ...):
+    /// leave the device alone for the cooldown (`FinderGuard`).
+    public func reportSyncLockBusy(udid: String) {
+        logGuard(finderGuard.syncLockBusy(udid, now: clock()))
+        publish()
+    }
+
+    private func logGuard(_ events: [FinderGuard.Event]) {
+        for event in events { AppLog.shared.log(.info, "finder-guard", event.logText) }
+    }
+
     /// Removes a device that is not connected from the known list (its backups are not touched).
     @discardableResult
     public func forget(udid: String) -> Bool {
         guard registry.forget(udid) else { return false }
+        finderGuard.forget(udid)
         save()
         publish()
         return true
@@ -108,13 +127,18 @@ public final class DeviceMonitor: ObservableObject {
             let present = try await backend.listDevices()
             usbmuxAvailable = true
             persist = registry.applyConnections(present, now: now)
+            logGuard(finderGuard.observePresence(Set(present.map(\.udid)), now: now))
         } catch {
             if usbmuxAvailable { Self.log.error("usbmuxd unavailable: \(String(describing: error))") }
             usbmuxAvailable = false
             persist = registry.applyConnections([], now: now)
         }
 
-        for udid in registry.udidsDueForProbe(now: now) {
+        logGuard(finderGuard.expire(now: now))
+
+        // A device Finder is using (or that has just reappeared) gets no lockdown read at all; it is
+        // read as soon as the guard ends.
+        for udid in registry.udidsDueForProbe(now: now) where !finderGuard.blocksContact(udid, now: now) {
             let generation = registry.markProbing(udid)
             let backend = self.backend
             Task { [weak self] in
@@ -134,6 +158,15 @@ public final class DeviceMonitor: ObservableObject {
 
     private func finishProbe(udid: String, result: DeviceReadResult, generation: Int) {
         let changed = registry.applyRead(udid: udid, result: result, now: clock(), generation: generation)
+        if isBackupRunning?(udid) != true {
+            let outcome: FinderGuard.ProbeOutcome
+            switch result {
+            case .success(let details): outcome = .ok(activated: details.isActivated)
+            case .failure(.needsTrust): outcome = .trustLost
+            case .failure: outcome = .other
+            }
+            logGuard(finderGuard.observeProbe(udid, outcome, now: clock()))
+        }
         if changed != nil { save() }
         publish()
     }
@@ -210,7 +243,13 @@ public final class DeviceMonitor: ObservableObject {
     }
 
     private func publish() {
-        let states = registry.states()
+        let now = clock()
+        let states = registry.states().map { state -> DeviceState in
+            var state = state
+            state.finderInUse = finderGuard.isActive(state.udid, now: now)
+            state.settling = state.isReachable && finderGuard.isSettling(state.udid, now: now)
+            return state
+        }
         if states != devices { devices = states }
     }
 }

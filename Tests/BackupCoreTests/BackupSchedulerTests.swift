@@ -120,6 +120,42 @@ final class BackupSchedulerTests: XCTestCase {
         XCTAssertEqual(engine.targets.first?.connection, .usb)
     }
 
+    func testNothingStartsWhileFinderIsUsingTheDeviceAndItStartsAfterwards() async {
+        build()
+        var a = device("A"), b = device("B")
+        a.finderInUse = true
+        devices = [a, b]
+        settings["A"] = enabledSettings()
+        settings["B"] = enabledSettings()
+        scheduler.evaluate()
+        await waitUntil { self.controller.jobs.isEmpty && !self.engine.targets.isEmpty }
+        XCTAssertEqual(engine.targets.map(\.udid), ["B"], "the other device continues normally")
+        XCTAssertEqual(scheduler.statusText(for: "A"), "Waiting: Finder is using this iPhone")
+        XCTAssertNil(controller.results["A"], "no attempt, no failure")
+
+        a.finderInUse = false
+        devices = [a, b]
+        scheduler.evaluate()
+        await waitUntil { self.engine.targets.contains { $0.udid == "A" } }
+    }
+
+    func testAPendingBackupWaitsForFinderAndLeavesNoMissedLineWhenTimeRunsOut() async {
+        build()
+        var a = device("A")
+        a.finderInUse = true
+        devices = [a]
+        settings["A"] = enabledSettings { $0.enabled = false }
+        scheduler.backUpNow(udid: "A")
+        clock.advance(60)
+        scheduler.evaluate()
+        XCTAssertTrue(engine.targets.isEmpty, "a pending backup does not touch a device Finder is using")
+        XCTAssertNotNil(scheduler.pending["A"])
+        clock.advance(15 * 60)
+        scheduler.evaluate()
+        XCTAssertNil(scheduler.pending["A"])
+        XCTAssertNil(scheduler.didntBackUp["A"], "Finder use is not a miss")
+    }
+
     func testNeverStartsASecondBackupForARunningDevice() async {
         build()
         engine.behavior = .hold

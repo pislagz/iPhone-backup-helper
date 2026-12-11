@@ -302,3 +302,30 @@ final class RuleEngineTests: XCTestCase {
         XCTAssertEqual(tokyoDecision, .skip("Next: today 20:00–23:00"))
     }
 }
+
+final class FinderRuleTests: XCTestCase {
+    func testAFinderGuardedDeviceWaitsLikeAnUnreachableOneWithoutFailing() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Warsaw")!
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = calendar.timeZone; f.dateFormat = "yyyy-MM-dd HH:mm"
+        let now = f.date(from: "2026-03-27 21:00")!
+        var s = DeviceSettings(
+            enabled: true, frequency: .daily, windowEnabled: true, windowStartMinute: 20 * 60, windowEndMinute: 23 * 60,
+            minBatteryPercent: 20, ignoreBatteryIfCharging: true, connectionPolicy: .usbOrWiFi,
+            requireACPower: false, minFreeDiskGB: 0, minIntervalHours: 0, retryIntervalMinutes: 3)
+        s.enabled = true
+        func decide(_ device: DeviceState) -> RuleDecision {
+            RuleEngine.evaluate(
+                now: now, calendar: calendar, device: device, mac: MacState(onACPower: true, freeDiskBytes: 500_000_000_000),
+                settings: s, lastBackup: nil, lastFailedAttempt: nil, isRunning: false)
+        }
+        var device = DeviceState(udid: "U1", name: "Phone", connections: [.usb], encryption: .unencrypted)
+        XCTAssertEqual(decide(device), .run)
+        device.finderInUse = true
+        XCTAssertEqual(decide(device), .wait("Waiting: Finder is using this iPhone"))
+        device.finderInUse = false
+        device.settling = true
+        XCTAssertEqual(decide(device), .wait("Waiting: iPhone just connected"))
+    }
+}

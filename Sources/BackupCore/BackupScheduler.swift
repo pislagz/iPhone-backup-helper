@@ -156,6 +156,7 @@ public final class BackupScheduler: ObservableObject {
         for udid in tracker.entries.keys.sorted() {
             guard let entry = tracker.entries[udid] else { continue }
             let device = devices.first { $0.udid == udid }
+            if device?.finderInUse == true { tracker.observeFinder(udid: udid) }
             // A success after the click ends it, whichever path made the backup.
             if let ours = controller.lastSuccess(for: udid), ours >= entry.startedAt {
                 tracker.succeeded(udid: udid)
@@ -182,7 +183,7 @@ public final class BackupScheduler: ObservableObject {
                 continue // the next attempt waits for the next pass (a failure has its pause anyway)
             }
             if let device { tracker.observe(udid: udid, needsTrust: device.isReachable && device.issue == .needsTrust) }
-            if tracker.shouldAttempt(udid: udid, now: now, reachable: device?.isReachable ?? false),
+            if tracker.shouldAttempt(udid: udid, now: now, reachable: (device?.isReachable ?? false) && device?.isHeldOff != true),
                let device, controller.refusal(for: device) == nil, controller.start(device, automatic: false) {
                 tracker.attemptStarted(udid: udid)
                 Self.log(.info, "pending backup of \(udid.prefix(8)): attempt started")

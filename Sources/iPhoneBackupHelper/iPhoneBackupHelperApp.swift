@@ -143,6 +143,8 @@ final class AppModel: ObservableObject {
             monitor.refreshBackupFolderSoon()
             scheduler?.evaluate() // the ✓ state follows a finished backup at once
         }
+        backups.onSyncLockBusy = { [weak monitor] udid in monitor?.reportSyncLockBusy(udid: udid) }
+        monitor.isBackupRunning = { [weak backups] udid in backups?.isRunning(udid) ?? false }
         monitor.onBackupFolderMissing = { [weak backups] udid in backups?.backupFolderMissing(udid: udid) }
         self.settings = settings
         self.monitor = monitor

@@ -529,3 +529,54 @@ extension BackupControllerTests {
         await waitUntil { slow.jobs.isEmpty }
     }
 }
+
+
+@MainActor
+final class FinderControllerTests: XCTestCase {
+    private func device(_ udid: String = "U1") -> DeviceState {
+        DeviceState(udid: udid, name: "Phone", connections: [.usb], encryption: .unknown)
+    }
+
+    func testRefusesAFinderGuardedOrSettlingDevice() {
+        let controller = BackupController(engine: UnimplementedBackupEngine(), notifier: nil, sleepBlocker: nil)
+        var d = device()
+        XCTAssertNil(controller.refusal(for: d))
+        d.finderInUse = true
+        XCTAssertEqual(controller.refusal(for: d), "Waiting: Finder is using this iPhone")
+        XCTAssertFalse(controller.start(d))
+        XCTAssertFalse(controller.canStart(d))
+        d.finderInUse = false
+        d.settling = true
+        XCTAssertNotNil(controller.refusal(for: d))
+        XCTAssertFalse(controller.start(d))
+        XCTAssertTrue(controller.jobs.isEmpty)
+    }
+
+    func testABusySyncLockIsReportedSoTheGuardCanStart() async {
+        struct Busy: BackupEngine {
+            func backup(_ target: BackupTarget, progress: @escaping @Sendable (BackupProgress) -> Void) async throws -> BackupSummary {
+                throw BackupError.deviceBusy
+            }
+        }
+        let controller = BackupController(engine: Busy(), notifier: nil, sleepBlocker: nil)
+        var reported: [String] = []
+        controller.onSyncLockBusy = { reported.append($0) }
+        controller.start(device())
+        for _ in 0..<400 where !controller.jobs.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(reported, ["U1"])
+    }
+
+    func testOtherFailuresAreNotReportedAsFinder() async {
+        struct Failing: BackupEngine {
+            func backup(_ target: BackupTarget, progress: @escaping @Sendable (BackupProgress) -> Void) async throws -> BackupSummary {
+                throw BackupError.failed("x")
+            }
+        }
+        let controller = BackupController(engine: Failing(), notifier: nil, sleepBlocker: nil)
+        var reported: [String] = []
+        controller.onSyncLockBusy = { reported.append($0) }
+        controller.start(device())
+        for _ in 0..<400 where !controller.jobs.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(reported, [])
+    }
+}

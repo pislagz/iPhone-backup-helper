@@ -493,3 +493,35 @@ final class MissedLineSchedulerTests: XCTestCase {
         XCTAssertNil(scheduler.didntBackUp["A"], "unplugging again doesn't bring the old failure back")
     }
 }
+
+
+final class PendingFinderTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testPhaseIsWaitingForFinderOnlyWhenReachable() {
+        var tracker = PendingBackupTracker()
+        tracker.begin(udid: "A", kind: "iPhone", now: t0)
+        let entry = tracker.entries["A"]!
+        XCTAssertEqual(
+            entry.phase(now: t0, reachable: true, needsTrust: false, jobRunning: false, passcodeWaiting: false, finderInUse: true),
+            .waitingForFinder)
+        XCTAssertEqual(
+            entry.phase(now: t0, reachable: false, needsTrust: false, jobRunning: false, passcodeWaiting: false, finderInUse: true),
+            .waitingForDevice)
+        XCTAssertEqual(PendingBackupText.status(phase: .waitingForFinder, kind: "iPhone"), "Finder is using this iPhone")
+        XCTAssertFalse(PendingBackupText.needsUser(.waitingForFinder))
+    }
+
+    func testRunningOutOfTimeWhileFinderWasBusyLeavesNoMissedLine() {
+        var tracker = PendingBackupTracker()
+        tracker.begin(udid: "A", kind: "iPhone", now: t0)
+        tracker.observeFinder(udid: "A")
+        XCTAssertEqual(tracker.expire(now: t0.addingTimeInterval(900)), ["A"])
+        XCTAssertNil(tracker.messages["A"])
+        XCTAssertTrue(tracker.isEmpty)
+
+        tracker.begin(udid: "B", kind: "iPhone", now: t0)
+        XCTAssertEqual(tracker.expire(now: t0.addingTimeInterval(900)), ["B"])
+        XCTAssertNotNil(tracker.messages["B"], "without Finder it is a normal miss")
+    }
+}
