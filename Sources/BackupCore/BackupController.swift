@@ -32,6 +32,8 @@ public struct BackupResult: Equatable, Sendable {
         case cancelled
         case deviceBusy
         case passcodeTimeout
+        /// The iPhone refused because it was locked; the text is the original error with its code.
+        case deviceLocked(String)
         /// The Mac ran out of disk space.
         case diskFull
         /// The iPhone went away mid-backup (cable, Wi-Fi, ...).
@@ -47,7 +49,7 @@ public struct BackupResult: Equatable, Sendable {
     public var isProblem: Bool {
         switch kind {
         case .success, .cancelled, .interrupted: return false
-        case .failed, .deviceBusy, .passcodeTimeout, .diskFull, .disconnected: return true
+        case .failed, .deviceBusy, .passcodeTimeout, .deviceLocked, .diskFull, .disconnected: return true
         }
     }
 
@@ -55,7 +57,7 @@ public struct BackupResult: Equatable, Sendable {
     public var gatesRetry: Bool {
         switch kind {
         case .success, .interrupted: return false
-        case .failed, .cancelled, .deviceBusy, .passcodeTimeout, .diskFull, .disconnected: return true
+        case .failed, .cancelled, .deviceBusy, .passcodeTimeout, .deviceLocked, .diskFull, .disconnected: return true
         }
     }
 
@@ -66,10 +68,19 @@ public struct BackupResult: Equatable, Sendable {
         case .cancelled: return "Backup cancelled"
         case .deviceBusy: return "Device busy (Finder or another app is syncing). Will try again later."
         case .passcodeTimeout: return "Backup stopped: the iPhone was not unlocked in time."
+        case .deviceLocked(let detail): return "Backup failed: \(detail)"
         case .diskFull: return "Backup stopped: the Mac's disk is full. Free up space; the next try is automatic."
         case .disconnected: return "The iPhone was disconnected during the backup. Will try again when it is back."
         case .interrupted(let why): return "Backup interrupted: \(why)"
         }
+    }
+
+    /// "Backup failed: iPhone was locked": the one short line for the device row; `text` has the details.
+    /// nil when the result is not a problem.
+    public func shortText(kind deviceKind: String) -> String? {
+        guard let failure = PendingFailure(kind) else { return nil }
+        if case .other = failure { return "Backup failed" }
+        return "Backup failed: " + failure.reason(kind: deviceKind)
     }
 }
 
@@ -395,6 +406,7 @@ public final class BackupController: ObservableObject {
                 notifyFailure = false
             case (_, .deviceBusy?): kind = .deviceBusy
             case (_, .passcodeTimeout?): kind = .passcodeTimeout
+            case (_, .deviceLocked(let detail)?): kind = .deviceLocked(detail)
             case (_, .diskFull?): kind = .diskFull
             default:
                 kind = .failed(backupError?.errorDescription ?? error.localizedDescription)

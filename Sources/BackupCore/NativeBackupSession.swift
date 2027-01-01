@@ -192,7 +192,7 @@ final class NativeBackupSession: BackupDeviceSession, @unchecked Sendable {
         AppLog.shared.log(.error, "lockdown", "\(stage) failed with lockdownd error \(code) (\(issue))")
         switch issue {
         case .locked:
-            return .failed("The iPhone refused to start the backup because it is locked (lockdown error \(code), PasswordProtected). Unlock it once; the app will retry.")
+            return .deviceLocked("The iPhone refused to start the backup because it is locked (lockdown error \(code), PasswordProtected).")
         case .needsTrust:
             return .failed("This Mac is not trusted by the iPhone. Tap “Trust” on the iPhone.")
         case .unreachable(let reason):

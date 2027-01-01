@@ -52,13 +52,14 @@ final class PendingBackupTrackerTests: XCTestCase {
         tracker.begin(udid: "B", kind: "iPhone", now: t0)
         tracker.observe(udid: "B", needsTrust: true)
         tracker.expire(now: at(900))
-        XCTAssertEqual(tracker.messages["B"]?.text, "Didn't back up: Trust wasn't tapped on the iPhone")
+        XCTAssertEqual(tracker.messages["B"]?.text, "Didn't back up: Trust wasn't tapped")
 
         tracker.begin(udid: "C", kind: "iPhone", now: t0)
         tracker.attemptStarted(udid: "C")
-        tracker.attemptFailed(udid: "C", failure: .other("The iPhone is locked."), now: at(10))
+        tracker.attemptFailed(udid: "C", failure: .other("Could not start AFC (7)."), now: at(10))
         tracker.expire(now: at(900))
-        XCTAssertEqual(tracker.messages["C"]?.text, "Didn't back up: the iPhone is locked")
+        XCTAssertEqual(tracker.messages["C"]?.text, "Didn't back up: backup failed (Could not start AFC (7).)",
+                       "the log keeps the engine's error")
     }
 
     func testARunningAttemptIsNotCutOffByTheDeadline() {
@@ -404,12 +405,17 @@ final class MissedLineTests: XCTestCase {
                        "Missed on 8 Dec at 23:00: iPhone wasn't connected")
     }
 
-    func testAllReasonsKeepTheirWording() {
+    func testReasonsAreShortAndPlain() {
         let now = local("2026-12-08 23:30")
         func line(_ f: PendingFailure) -> String { message(f).line(now: now, calendar: calendar, locale: locale) }
         XCTAssertEqual(line(.passcodeNotEntered), "Missed at 23:00: passcode not entered")
-        XCTAssertEqual(line(.notTrusted), "Missed at 23:00: Trust wasn't tapped on the iPhone")
-        XCTAssertEqual(line(.other("The iPhone is locked.")), "Missed at 23:00: the iPhone is locked")
+        XCTAssertEqual(line(.notTrusted), "Missed at 23:00: Trust wasn't tapped")
+        XCTAssertEqual(line(.locked("The iPhone reported error 208: Device locked")), "Missed at 23:00: iPhone was locked")
+        let technical = PendingFailure.other("The iPhone reported error 105: No space (MBErrorDomain/105)")
+        XCTAssertEqual(line(technical), "Missed at 23:00: backup failed")
+        XCTAssertEqual(technical.detail, "The iPhone reported error 105: No space (MBErrorDomain/105)")
+        XCTAssertEqual(PendingFailure.locked("error 208").detail, "error 208", "the tooltip keeps the code")
+        XCTAssertNil(PendingFailure.notConnected.detail)
     }
 
     func testTheTrackerRecordsWhenItGaveUp() {

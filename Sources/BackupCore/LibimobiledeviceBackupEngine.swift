@@ -181,7 +181,9 @@ public final class BackupRunner {
         }
         guard result.code == 0 else {
             let detail = result.description.map { ": \($0)" } ?? ""
-            throw BackupError.failed("The iPhone reported error \(result.code)\(detail)")
+            let text = "The iPhone reported error \(result.code)\(detail)"
+            if result.code == DeviceErrorCode.deviceLocked { throw BackupError.deviceLocked(text) }
+            throw BackupError.failed(text)
         }
         let status = try? Data(contentsOf: udidDir.appendingPathComponent("Status.plist"))
         guard BackupMetadata.isFinished(statusPlist: status) else {

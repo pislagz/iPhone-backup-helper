@@ -74,13 +74,14 @@ struct DeviceRowView: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(alignment: .leading, spacing: 2) {
                     if let overdue {
-                        oneLine(overdue.text(now: context.date))
+                        message(overdue.text)
                             .foregroundStyle(Color.orange)
                     }
                     oneLine(statusLine(now: context.date), help: statusHelp)
                         .foregroundStyle(statusIsProblem ? Color.orange : Color.secondary)
                     if let didntBackUp, pending == nil, job == nil {
-                        oneLine(didntBackUp.line(now: context.date)).foregroundStyle(Color.secondary)
+                        message(didntBackUp.line(now: context.date), help: didntBackUp.failure.detail)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             }
@@ -98,11 +99,8 @@ struct DeviceRowView: View {
                     LinkButton(title: "Cancel", accessibilityLabel: "Cancel queued backup", action: onStop)
                 }
             } else {
-                if let result, result.isProblem, didntBackUp == nil, !finderBusy {
-                    Text(result.text)
-                        .font(.caption)
-                        .foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let result, let text = result.shortText(kind: kind), didntBackUp == nil, !finderBusy {
+                    message(text, help: result.text).foregroundStyle(Color.orange)
                 } else if result?.kind == .cancelled, didntBackUp == nil {
                     oneLine("Backup stopped").foregroundStyle(Color.secondary)
                 }
@@ -181,7 +179,15 @@ struct DeviceRowView: View {
         }
     }
 
-    /// Every status line is a single line; the full text is in the hover tooltip.
+    /// A problem in a few plain words: wraps rather than being cut off. `help` adds details on hover.
+    private func message(_ text: String, help: String? = nil) -> some View {
+        Text(text)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(help ?? "")
+    }
+
+    /// Every other status line is a single line; the full text is in the hover tooltip.
     private func oneLine(_ text: String, help: String? = nil) -> some View {
         Text(text)
             .font(.caption)

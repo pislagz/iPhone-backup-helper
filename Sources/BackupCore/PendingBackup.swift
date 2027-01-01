@@ -5,6 +5,7 @@ public enum PendingFailure: Equatable, Sendable {
     case notConnected
     case notTrusted
     case passcodeNotEntered
+    case locked(String)
     case deviceBusy
     case disconnected
     case diskFull
@@ -16,6 +17,7 @@ public enum PendingFailure: Equatable, Sendable {
         case .success, .cancelled, .interrupted: return nil
         case .deviceBusy: self = .deviceBusy
         case .passcodeTimeout: self = .passcodeNotEntered
+        case .deviceLocked(let detail): self = .locked(detail)
         case .diskFull: self = .diskFull
         case .disconnected: self = .disconnected
         case .failed(let reason): self = .other(reason)
@@ -25,22 +27,27 @@ public enum PendingFailure: Equatable, Sendable {
     /// "Didn't back up: iPhone wasn't connected"
     public func message(kind: String) -> String { "Didn't back up: " + reason(kind: kind) }
 
-    /// "iPhone wasn't connected"
+    /// "iPhone wasn't connected". Always a few plain words: an engine error with codes in it is only
+    /// "backup failed" here (see `detail`).
     public func reason(kind: String) -> String {
-        let reason: String
         switch self {
-        case .notConnected: reason = "\(kind) wasn't connected"
-        case .notTrusted: reason = "Trust wasn't tapped on the \(kind)"
-        case .passcodeNotEntered: reason = "passcode not entered"
-        case .deviceBusy: reason = "\(kind) was busy syncing with another app"
-        case .disconnected: reason = "\(kind) was disconnected"
-        case .diskFull: reason = "the Mac's disk is full"
-        case .other(let text):
-            var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            while trimmed.hasSuffix(".") { trimmed.removeLast() }
-            reason = trimmed.isEmpty ? "backup failed" : trimmed.prefix(1).lowercased() + trimmed.dropFirst()
+        case .notConnected: return "\(kind) wasn't connected"
+        case .notTrusted: return "Trust wasn't tapped"
+        case .passcodeNotEntered: return "passcode not entered"
+        case .locked: return "\(kind) was locked"
+        case .deviceBusy: return "\(kind) was busy syncing"
+        case .disconnected: return "\(kind) was disconnected"
+        case .diskFull: return "the Mac's disk is full"
+        case .other: return "backup failed"
         }
-        return reason
+    }
+
+    /// The engine's own error text, for the tooltip and the log; nil when `reason` says it all.
+    public var detail: String? {
+        switch self {
+        case .locked(let text), .other(let text): return text.isEmpty ? nil : text
+        default: return nil
+        }
     }
 }
 
@@ -109,8 +116,8 @@ public struct PendingMessage: Equatable, Sendable {
         self.sawLocked = sawLocked
     }
 
-    /// "Didn't back up: iPhone wasn't connected" (log text).
-    public var text: String { failure.message(kind: kind) }
+    /// "Didn't back up: iPhone wasn't connected" (log text, with the engine's error if there is one).
+    public var text: String { failure.message(kind: kind) + (failure.detail.map { " (\($0))" } ?? "") }
 
     /// "Missed at 23:00: iPhone wasn't connected" / "Missed yesterday at 23:00: …" / "Missed on 7 Dec at 23:00: …"
     public func line(now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
@@ -135,7 +142,7 @@ public struct PendingMessage: Equatable, Sendable {
             return reachable
         case .notTrusted:
             return reachable && issue != .needsTrust
-        case .passcodeNotEntered, .deviceBusy, .other:
+        case .passcodeNotEntered, .locked, .deviceBusy, .other:
             return reachable && issue == nil && sawLocked
         case .diskFull:
             return false
