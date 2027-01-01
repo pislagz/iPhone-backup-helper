@@ -5,7 +5,7 @@ public enum PendingFailure: Equatable, Sendable {
     case notConnected
     case notTrusted
     case passcodeNotEntered
-    case locked
+    case locked(String)
     case deviceBusy
     case disconnected
     case diskFull
@@ -17,7 +17,7 @@ public enum PendingFailure: Equatable, Sendable {
         case .success, .cancelled, .interrupted: return nil
         case .deviceBusy: self = .deviceBusy
         case .passcodeTimeout: self = .passcodeNotEntered
-        case .deviceLocked: self = .locked
+        case .deviceLocked(let detail): self = .locked(detail)
         case .diskFull: self = .diskFull
         case .disconnected: self = .disconnected
         case .failed(let reason): self = .other(reason)
@@ -44,8 +44,10 @@ public enum PendingFailure: Equatable, Sendable {
 
     /// The engine's own error text, for the tooltip and the log; nil when `reason` says it all.
     public var detail: String? {
-        guard case .other(let text) = self, !text.isEmpty else { return nil }
-        return text
+        switch self {
+        case .locked(let text), .other(let text): return text.isEmpty ? nil : text
+        default: return nil
+        }
     }
 }
 

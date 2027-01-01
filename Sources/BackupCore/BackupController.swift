@@ -32,8 +32,8 @@ public struct BackupResult: Equatable, Sendable {
         case cancelled
         case deviceBusy
         case passcodeTimeout
-        /// The iPhone refused because it was locked.
-        case deviceLocked
+        /// The iPhone refused because it was locked; the text is the original error with its code.
+        case deviceLocked(String)
         /// The Mac ran out of disk space.
         case diskFull
         /// The iPhone went away mid-backup (cable, Wi-Fi, ...).
@@ -68,7 +68,7 @@ public struct BackupResult: Equatable, Sendable {
         case .cancelled: return "Backup cancelled"
         case .deviceBusy: return "Device busy (Finder or another app is syncing). Will try again later."
         case .passcodeTimeout: return "Backup stopped: the iPhone was not unlocked in time."
-        case .deviceLocked: return "Backup failed: the iPhone is locked. Will try again later."
+        case .deviceLocked(let detail): return "Backup failed: \(detail)"
         case .diskFull: return "Backup stopped: the Mac's disk is full. Free up space; the next try is automatic."
         case .disconnected: return "The iPhone was disconnected during the backup. Will try again when it is back."
         case .interrupted(let why): return "Backup interrupted: \(why)"
@@ -406,7 +406,7 @@ public final class BackupController: ObservableObject {
                 notifyFailure = false
             case (_, .deviceBusy?): kind = .deviceBusy
             case (_, .passcodeTimeout?): kind = .passcodeTimeout
-            case (_, .deviceLocked?): kind = .deviceLocked
+            case (_, .deviceLocked(let detail)?): kind = .deviceLocked(detail)
             case (_, .diskFull?): kind = .diskFull
             default:
                 kind = .failed(backupError?.errorDescription ?? error.localizedDescription)

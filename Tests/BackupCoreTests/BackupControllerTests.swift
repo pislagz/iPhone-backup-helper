@@ -479,13 +479,14 @@ extension BackupControllerTests {
         let history = BackupHistoryStore(fileURL: nil)
         let controller = BackupController(
             engine: ClosureEngine { _, _ in
-                throw BackupError.deviceLocked
+                throw BackupError.deviceLocked("locked (lockdown error -17)")
             },
             notifier: nil, sleepBlocker: nil, history: history)
         XCTAssertTrue(controller.start(device("L", issue: .locked)))
         await waitUntil { controller.jobs.isEmpty }
         XCTAssertTrue(controller.results["L"]?.isProblem == true)
         XCTAssertEqual(controller.results["L"]?.shortText(kind: "iPhone"), "Backup failed: iPhone was locked")
+        XCTAssertEqual(controller.results["L"]?.text, "Backup failed: locked (lockdown error -17)", "the tooltip keeps the code")
         XCTAssertNotNil(controller.lastFailedAttempt(for: "L"), "the normal retry interval applies")
         XCTAssertNil(controller.lastSuccess(for: "L"))
     }

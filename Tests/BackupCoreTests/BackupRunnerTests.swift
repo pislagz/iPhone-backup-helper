@@ -148,7 +148,7 @@ final class BackupRunnerTests: XCTestCase {
 
     func testError208MeansTheDeviceIsLocked() {
         session.script = [finish(code: 208)]
-        XCTAssertThrowsError(try runBackup()) { XCTAssertEqual($0 as? BackupError, .deviceLocked) }
+        XCTAssertThrowsError(try runBackup()) { XCTAssertEqual($0 as? BackupError, .deviceLocked("The iPhone reported error 208: boom")) }
     }
 
     func testFirstFailedBackupHasNoLastBackupDate() throws {

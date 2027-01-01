@@ -57,8 +57,8 @@ public enum BackupError: Error, Equatable, Sendable {
     case deviceBusy
     /// The user did not unlock the device in time.
     case passcodeTimeout
-    /// The device refused because it is locked.
-    case deviceLocked
+    /// The device refused because it is locked; the text is the original error with its code.
+    case deviceLocked(String)
     case cancelled
     /// The connection to the device dropped (cable pulled, Wi-Fi lost, device locked/asleep for good).
     case deviceDisconnected
@@ -73,7 +73,7 @@ extension BackupError: LocalizedError {
         case .notImplemented: return "Not implemented"
         case .deviceBusy: return "Device busy: Finder or another app is syncing this iPhone."
         case .passcodeTimeout: return "Waiting for the passcode timed out."
-        case .deviceLocked: return "The iPhone is locked."
+        case .deviceLocked(let detail): return detail
         case .cancelled: return "Backup cancelled."
         case .deviceDisconnected: return "The iPhone was disconnected during the backup."
         case .diskFull: return "The Mac's disk is full."

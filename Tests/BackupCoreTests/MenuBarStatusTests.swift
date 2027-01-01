@@ -101,7 +101,7 @@ final class MenuBarStatusTests: XCTestCase {
     }
 
     func testOtherFailuresDoNotShowAFailedIcon() {
-        for kind in [BackupResult.Kind.failed("x"), .deviceBusy, .passcodeTimeout, .deviceLocked, .disconnected] {
+        for kind in [BackupResult.Kind.failed("x"), .deviceBusy, .passcodeTimeout, .deviceLocked("x"), .disconnected] {
             let r = BackupResult(kind: kind, finishedAt: now, duration: 1)
             XCTAssertEqual(make([device(result: r)]).icon, .plain, "\(kind)")
         }

@@ -152,6 +152,6 @@ Goal: restoring through Finder must work with the app running. The logic is `Fin
 
 ## Simpler problem lines in the device row (2027-01-01)
 - The orange overdue line is only "10 scheduled backups behind": no "!" (the icon has one) and no date (the "Last backup" line below has it).
-- Failures are a few plain words: "Missed at 23:00: iPhone was locked" / "Backup failed: iPhone was locked". Errors without a plain wording show just "backup failed". The device's or engine's own text, with its codes, is in the tooltip (not for "locked") and in the log.
+- Failures are a few plain words: "Missed at 23:00: iPhone was locked" / "Backup failed: iPhone was locked". Errors without a plain wording show just "backup failed". The device's or engine's own text, with its codes, is in the tooltip (pp: keep it there for debugging) and in the log.
 - Device error 208 (Device locked) and lockdown error -17 are now one "locked" failure. Retries are unchanged.
 - These lines wrap instead of ending in "…", should a long date or a translation not fit.

@@ -410,11 +410,12 @@ final class MissedLineTests: XCTestCase {
         func line(_ f: PendingFailure) -> String { message(f).line(now: now, calendar: calendar, locale: locale) }
         XCTAssertEqual(line(.passcodeNotEntered), "Missed at 23:00: passcode not entered")
         XCTAssertEqual(line(.notTrusted), "Missed at 23:00: Trust wasn't tapped")
-        XCTAssertEqual(line(.locked), "Missed at 23:00: iPhone was locked")
+        XCTAssertEqual(line(.locked("The iPhone reported error 208: Device locked")), "Missed at 23:00: iPhone was locked")
         let technical = PendingFailure.other("The iPhone reported error 105: No space (MBErrorDomain/105)")
         XCTAssertEqual(line(technical), "Missed at 23:00: backup failed")
         XCTAssertEqual(technical.detail, "The iPhone reported error 105: No space (MBErrorDomain/105)")
-        XCTAssertNil(PendingFailure.locked.detail)
+        XCTAssertEqual(PendingFailure.locked("error 208").detail, "error 208", "the tooltip keeps the code")
+        XCTAssertNil(PendingFailure.notConnected.detail)
     }
 
     func testTheTrackerRecordsWhenItGaveUp() {
