@@ -146,6 +146,11 @@ final class BackupRunnerTests: XCTestCase {
         XCTAssertEqual(session.calls.last, "unlock")
     }
 
+    func testError208MeansTheDeviceIsLocked() {
+        session.script = [finish(code: 208)]
+        XCTAssertThrowsError(try runBackup()) { XCTAssertEqual($0 as? BackupError, .deviceLocked) }
+    }
+
     func testFirstFailedBackupHasNoLastBackupDate() throws {
         session.script = [finish(code: 1)]
         XCTAssertThrowsError(try runBackup())

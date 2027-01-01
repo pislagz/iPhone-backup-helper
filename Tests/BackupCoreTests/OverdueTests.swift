@@ -155,21 +155,7 @@ final class OverdueTests: XCTestCase {
     // MARK: Text
 
     func testText() {
-        let now = local("2026-12-04 12:00")
-        XCTAssertEqual(
-            OverdueStatus(behind: 4, since: local("2026-11-30 21:00")).text(now: now, calendar: calendar, locale: Locale(identifier: "en_GB")),
-            "! No backup since 30 Nov, you are 4 scheduled backups behind")
-        XCTAssertEqual(
-            OverdueStatus(behind: 1, since: local("2026-11-30 21:00")).text(now: now, calendar: calendar, locale: Locale(identifier: "en_GB")),
-            "! No backup since 30 Nov, you are 1 scheduled backup behind")
-        XCTAssertEqual(
-            OverdueStatus(behind: 3, since: nil).text(now: now, calendar: calendar),
-            "! No backup yet, you are 3 scheduled backups behind")
-        XCTAssertEqual(
-            OverdueStatus(behind: 1, since: local("2026-12-03 21:00")).text(now: now, calendar: calendar),
-            "! No backup since yesterday, you are 1 scheduled backup behind")
-        XCTAssertEqual(
-            OverdueStatus(behind: 2, since: local("2025-12-30 21:00")).text(now: now, calendar: calendar, locale: Locale(identifier: "en_GB")),
-            "! No backup since 30 Dec 2025, you are 2 scheduled backups behind")
+        XCTAssertEqual(OverdueStatus(behind: 4, since: local("2026-11-30 21:00")).text, "4 scheduled backups behind")
+        XCTAssertEqual(OverdueStatus(behind: 1, since: nil).text, "1 scheduled backup behind")
     }
 }

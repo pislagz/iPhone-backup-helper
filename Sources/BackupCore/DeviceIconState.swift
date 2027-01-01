@@ -66,7 +66,7 @@ public struct DeviceIconState: Equatable, Sendable {
         } else if fullDiskAccessDenied {
             status = "Full Disk Access needed"
         } else if let overdue = d.overdue, d.automatic {
-            status = overdue.behind == 1 ? "1 scheduled backup behind" : "\(overdue.behind) scheduled backups behind"
+            status = overdue.text
         } else if let last = d.lastBackup {
             status = "Backed up " + lowercasedFirst(LastBackupText.when(last, now: now, calendar: calendar, locale: locale))
         } else {

@@ -135,6 +135,7 @@ final class BackupControllerTests: XCTestCase {
         failing.start(device("U2"))
         await waitUntil { failing.jobs.isEmpty }
         XCTAssertEqual(failing.results["U2"]?.kind, .failed("disk full"))
+        XCTAssertEqual(failing.results["U2"]?.shortText(kind: "iPhone"), "Backup failed", "details only in the tooltip")
         XCTAssertEqual(notifier.events, [], "only the full Mac disk needs action")
     }
 
@@ -478,12 +479,13 @@ extension BackupControllerTests {
         let history = BackupHistoryStore(fileURL: nil)
         let controller = BackupController(
             engine: ClosureEngine { _, _ in
-                throw BackupError.failed("The iPhone refused to start the backup because it is locked (lockdown error -17, PasswordProtected).")
+                throw BackupError.deviceLocked
             },
             notifier: nil, sleepBlocker: nil, history: history)
         XCTAssertTrue(controller.start(device("L", issue: .locked)))
         await waitUntil { controller.jobs.isEmpty }
         XCTAssertTrue(controller.results["L"]?.isProblem == true)
+        XCTAssertEqual(controller.results["L"]?.shortText(kind: "iPhone"), "Backup failed: iPhone was locked")
         XCTAssertNotNil(controller.lastFailedAttempt(for: "L"), "the normal retry interval applies")
         XCTAssertNil(controller.lastSuccess(for: "L"))
     }

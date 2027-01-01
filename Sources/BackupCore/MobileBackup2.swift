@@ -50,6 +50,8 @@ enum FileFrameCode {
 
 /// Error numbers the device understands in status replies (see the DeviceLink protocol).
 enum DeviceErrorCode {
+    /// Result code of a backup the device refused or stopped because it is locked (MBErrorDomain/208).
+    static let deviceLocked = 208
     static let generic = -1
     static let noSuchFile = -6
     static let fileExists = -7

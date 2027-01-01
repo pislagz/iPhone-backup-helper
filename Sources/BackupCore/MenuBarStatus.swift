@@ -234,7 +234,7 @@ public enum MenuBarStatus {
         } else if d.needsDiskSpace {
             status = "backup stopped — the Mac's disk is full"
         } else if let overdue = d.overdue, d.automatic {
-            status = overdue.behind == 1 ? "1 scheduled backup behind" : "\(overdue.behind) scheduled backups behind"
+            status = overdue.text
         } else if d.block != nil, let reason = d.waitReason {
             let text = reason.hasPrefix("Waiting: ") ? String(reason.dropFirst("Waiting: ".count)) : reason
             status = "waiting — " + text

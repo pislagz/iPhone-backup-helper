@@ -12,11 +12,9 @@ public struct OverdueStatus: Equatable, Sendable {
         self.since = since
     }
 
-    /// "! No backup since 30 Nov, you are 4 scheduled backups behind".
-    public func text(now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        let count = behind == 1 ? "1 scheduled backup" : "\(behind) scheduled backups"
-        guard let since else { return "! No backup yet, you are \(count) behind" }
-        return "! No backup since \(LastBackupText.day(since, now: now, calendar: calendar, locale: locale)), you are \(count) behind"
+    /// "4 scheduled backups behind". The date is not repeated: the "Last backup" line is right below it.
+    public var text: String {
+        behind == 1 ? "1 scheduled backup behind" : "\(behind) scheduled backups behind"
     }
 }
 
